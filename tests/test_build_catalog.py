@@ -345,6 +345,20 @@ def test_build_with_current_code(tmp_path):
 
 
 @needs_data
+def test_build_with_the_checked_out_code(tmp_path):
+    """No version: this checkout's own code builds it, and the checkout stays."""
+    curves, _rows = _short_list(str(tmp_path))
+    out = os.path.join(str(tmp_path), "test.db")
+    report = bc.build(version=None, curves_path=curves, live=LIVE, out=out,
+                      force=False, python=sys.executable, keep=False)
+    here = os.path.join(bc.REPO, "smfs_catalog")
+    assert report["code_from"] == here, report["code_from"]
+    _assert_a_real_catalog(report, out)
+    assert os.path.isfile(os.path.join(here, "db.py")), "the checkout was removed"
+    assert bc._default_out(None) == os.path.join(bc.OUT_DIR, "test.db")
+
+
+@needs_data
 def test_build_with_v130_code(tmp_path):
     from smfs_catalog import db as today
 

@@ -8,7 +8,7 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Build a catalog with a chosen version's own code.
+Build a catalog with a chosen version's own code, or with the code checked out here.
 
 A problem in an older catalog, or in older code, cannot be reproduced without a
 catalog that version built.  This runs a version's own `db.initialise`, scanner
@@ -21,12 +21,14 @@ What it does, in order:
  1. Reads the test set — scripts/test_catalog_curves.csv, one row per file.
     Each row's path is resolved from the live catalog by its file id and the
     basename checked, because a path written down elsewhere goes stale.
- 2. Extracts the chosen version's code from git into a temporary folder.
+ 2. Extracts the chosen version's code from git into a temporary folder.  With
+    no version, uses the code checked out in this repo instead, uncommitted
+    changes included.
  3. Runs the build in a child process with that code first on its path:
     create the catalog, copy the parameter sets and write them in that
     version's form, register the curves, analyse them.
- 4. Writes the result to ~/.local/share/smfs_catalog/test_<version>.db and
-    deletes the temporary folder.
+ 4. Writes the result to ~/.local/share/smfs_catalog/test_<version>.db, or
+    test.db with no version, and deletes the temporary folder.
 
 The test set is a list, not a rule: what lands in the catalog is what is in the
 file, so two builds of the same version hold the same curves whatever has since
@@ -47,6 +49,7 @@ Usage, from the repo root:
 
     python scripts/build_catalog.py main
     python scripts/build_catalog.py v1.3.0
+    python scripts/build_catalog.py --force                  # the checked-out code
     python scripts/build_catalog.py main --force             # replace the output
     python scripts/build_catalog.py main --curves other.csv  # a different set
     python scripts/build_catalog.py main --python /path/to/that/versions/python
@@ -402,7 +405,14 @@ def _runner(payload_path):
 # ── Driving it ────────────────────────────────────────────────────────────────
 
 def _default_out(version):
+    if version is None:
+        return os.path.join(OUT_DIR, "test.db")
     return os.path.join(OUT_DIR, "test_%s.db" % re.sub(r"[^A-Za-z0-9._-]", "_", version))
+
+
+def _label(version):
+    """What builds the catalog: a named version, or the code checked out here."""
+    return version if version is not None else "the checked-out code"
 
 
 def _clear_output(out, force):
@@ -433,14 +443,15 @@ def build(version, curves_path, live, out, force, python, keep):
     work = tempfile.mkdtemp(prefix="build_catalog_")
     try:
         stage_root = stage(paths, os.path.join(work, "stage"))
-        src = checkout(version, os.path.join(work, "src"))
+        src = (REPO if version is None
+               else checkout(version, os.path.join(work, "src")))
         payload_path = os.path.join(work, "job.json")
         with open(payload_path, "w") as fh:
             json.dump({"src": src, "out": out, "live": live,
                        "stage_root": stage_root, "people": people,
                        "overrides": overrides}, fh)
 
-        print("building %s with its own code (%s) …" % (version, python))
+        print("building with %s (%s) …" % (_label(version), python))
         proc = subprocess.run([python, "-s", os.path.abspath(__file__),
                                "--runner", payload_path],
                               stdout=subprocess.PIPE)
@@ -448,6 +459,8 @@ def build(version, curves_path, live, out, force, python, keep):
         line = [ln for ln in text.splitlines() if ln.startswith(RESULT)]
         if proc.returncode != 0 or not line:
             sys.stdout.write(text)
+            if version is None:
+                raise SystemExit("the build failed under %s" % python)
             raise SystemExit(
                 "the build failed under %s. If this version cannot run on this "
                 "interpreter, create its own environment from the checkout's "
@@ -468,14 +481,16 @@ def main(argv=None):
     """Command line: build the catalog for a version and print a summary, or run the build payload when called with --runner."""
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     ap.add_argument("version", nargs="?",
-                    help="tag or commit whose code builds the catalog")
+                    help="tag or commit whose code builds the catalog "
+                         "(default: the code checked out here)")
     ap.add_argument("--runner", metavar="PAYLOAD",
                     help=argparse.SUPPRESS)
     ap.add_argument("--curves", default=DEFAULT_CURVES,
                     help="the test set, one row per file (default: %(default)s)")
     ap.add_argument("--live", default=DEFAULT_LIVE,
                     help="the live catalog, read-only (default: %(default)s)")
-    ap.add_argument("--out", help="output catalog (default: <OUT_DIR>/test_<version>.db)")
+    ap.add_argument("--out", help="output catalog (default: <OUT_DIR>/test_<version>.db, "
+                                  "or <OUT_DIR>/test.db with no version)")
     ap.add_argument("--force", action="store_true", help="replace an existing output")
     ap.add_argument("--python", default=sys.executable,
                     help="interpreter for the build (default: this one)")
@@ -486,8 +501,6 @@ def main(argv=None):
     if args.runner:
         _runner(args.runner)
         return 0
-    if not args.version:
-        ap.error("a version is required")
     if not os.path.exists(args.live):
         raise SystemExit("no live catalog at %s" % args.live)
 
@@ -497,7 +510,7 @@ def main(argv=None):
 
     print("\n%s" % out)
     print("  built by      %s, analysed with %s"
-          % (args.version, report["entry_point"]))
+          % (_label(args.version), report["entry_point"]))
     print("  parameters    %s" % ", ".join(
         "%s %d" % (t, n) for t, n in sorted(report["parameters"]["copied"].items())))
     for table, cols in sorted(report["parameters"]["dropped_columns"].items()):
