@@ -121,7 +121,7 @@ def _dash_probe(**extra):
 
 def _facets(monkeypatch, fn):
     monkeypatch.setattr(dash._db, "get_facet_options", fn)
-    monkeypatch.setattr(dash._db, "list_files", lambda **_k: [1, 2, 3])
+    monkeypatch.setattr(dash._db, "list_files", lambda *_a, **_k: [1, 2, 3])
 
 
 def test_facets_failure_survives_the_count_refresh(monkeypatch):
@@ -338,7 +338,8 @@ def _fit_probe():
          "range_hi": 1.0, "range_is_auto": True, "n_excluded_by_range": 0,
          "starts": [], "n_values": 50, "n_peaks": 1, "model_label": "G1"}
     p = SimpleNamespace(
-        _save_status=lbl, _variable="v", _units="u", _db_path="x.db",
+        _save_status=lbl, _variable="v", _units="u",
+        _context=SimpleNamespace(db_path="x.db"),
         _fit_history=[{"saved": False}], _last_fit=f,
         _plot=SimpleNamespace(normalized=False), _save_btn=_Btn(),
         _update_comparison_table=lambda: None)
@@ -363,7 +364,7 @@ def test_load_failure_text_uses_the_error_or_warning_colour(monkeypatch):
 
 def test_saved_message_is_in_the_success_colour_after_a_failure(monkeypatch):
     monkeypatch.setattr(dfw._db, "get_distribution_fits", _boom)
-    monkeypatch.setattr(dfw._db, "save_distribution_fit", lambda **_k: None)
+    monkeypatch.setattr(dfw._db, "save_distribution_fit", lambda *_a, **_k: None)
     p, lbl = _fit_probe()
     dfw._ModelPane._load_saved_fits(p)
     dfw._ModelPane._save_fit(p)
