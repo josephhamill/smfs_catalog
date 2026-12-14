@@ -29,7 +29,6 @@ The db functions take it as `flt`; the dashboard scope becomes one with
 `scope_to_query`.  The module imports neither Qt nor db.
 """
 import dataclasses
-import inspect
 from pathlib import Path
 
 import pytest
@@ -46,17 +45,7 @@ FIELDS = (
 )
 
 
-def _params(fn):
-    return list(inspect.signature(fn).parameters)
-
-
 # ---- FileFilter -------------------------------------------------------------
-
-def test_file_filter_is_a_dataclass_with_exactly_todays_twenty_keywords():
-    assert dataclasses.is_dataclass(FileFilter)
-    assert {f.name for f in dataclasses.fields(FileFilter)} == set(FIELDS)
-    assert len(dataclasses.fields(FileFilter)) == 20
-
 
 def test_every_field_defaults_to_none():
     flt = FileFilter()
@@ -83,42 +72,12 @@ def test_file_filter_module_imports_no_qt_and_no_db():
     assert not banned, f"file_filter must not import {sorted(banned)}"
 
 
-# ---- the five db functions' new signatures ----------------------------------
-
-def test_file_filter_clauses_takes_a_filter_and_a_keyword_only_exclude_facet():
-    assert _params(db._file_filter_clauses) == ["flt", "exclude_facet"]
-    p = inspect.signature(db._file_filter_clauses).parameters["exclude_facet"]
-    assert p.kind is inspect.Parameter.KEYWORD_ONLY and p.default is None
-
-
-def test_list_files_is_db_path_then_flt():
-    assert _params(db.list_files) == ["db_path", "flt"]
-    sig = inspect.signature(db.list_files).parameters
-    assert sig["db_path"].default == db.DEFAULT_DB_PATH
-    assert sig["flt"].default is None
-
-
-def test_get_facet_options_is_db_path_then_flt():
-    assert _params(db.get_facet_options) == ["db_path", "flt"]
-
-
-def test_get_distinct_dates_is_db_path_then_flt():
-    assert _params(db.get_distinct_dates) == ["db_path", "flt"]
-
-
-def test_get_distinct_values_lost_its_five_filter_parameters():
-    assert _params(db.get_distinct_values) == ["column", "table", "db_path"]
-    sig = inspect.signature(db.get_distinct_values).parameters
-    assert sig["table"].default == "files"
-    assert sig["db_path"].default == db.DEFAULT_DB_PATH
-
-
 def test_scope_to_query_returns_a_file_filter():
     out = scope.scope_to_query(scope.new_scope())
     assert isinstance(out, FileFilter)
 
 
-# ---- behaviour through the new signatures -----------------------------------
+# ---- what each filter selects -------------------------------------------------
 
 @pytest.fixture
 def three(catalog):

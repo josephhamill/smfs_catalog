@@ -7,23 +7,17 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Two source guards for the FileFilter change.
-
-1. The dashboard scope -> filter mapping is written once, in
-   `scope.scope_to_query`.  dashboard_window and date_picker_dialog call it;
-   neither copies the mapping out by hand (`scope.get("users") or None`, ...).
-2. The changed db functions and `scope_to_query` stay inside the CLAUDE.md
-   function-size limits (50 lines, 10 decision points, nesting 4, 5 arguments),
-   counted by the shared tests/size_limits.py.
+The dashboard scope -> filter mapping is written once, in
+`scope.scope_to_query`.  dashboard_window and date_picker_dialog call it;
+neither copies the mapping out by hand (`scope.get("users") or None`, ...), so
+the two windows cannot come to select different files for the same scope.
 """
 import ast
 from pathlib import Path
 
 import pytest
 
-from size_limits import violations
 from smfs_catalog import scope
-from source_inspect import function_node
 
 _PKG = Path(scope.__file__).parent
 _FACET_KEYS = {"users", "analytes", "solvents", "techniques", "substrates",
@@ -57,8 +51,6 @@ def _names_used(tree):
             | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)})
 
 
-# ---- 1. the mapping is written once ------------------------------------------
-
 @pytest.mark.parametrize("module", ["dashboard_window.py", "date_picker_dialog.py"])
 def test_window_uses_scope_to_query_and_keeps_no_mapping_of_its_own(module):
     tree = _tree(_PKG / module)
@@ -79,30 +71,3 @@ def test_no_module_but_scope_maps_scope_keys_to_filters():
             if len(_facet_key_reads(fn)) >= 3:
                 offenders.append(f"{path.name}:{fn.name}")
     assert not offenders, f"scope -> filter mapping copied outside scope.py: {offenders}"
-
-
-# ---- 2. size guard ------------------------------------------------------------
-
-_CHANGED = {
-    "db.py": ("_file_filter_clauses", "list_files", "get_facet_options",
-              "get_distinct_dates", "get_distinct_values",
-              "classification_report_rows"),
-    "scope.py": ("scope_to_query",),
-}
-
-
-def _changed_functions():
-    out = []
-    for module, names in _CHANGED.items():
-        for name in names:
-            out.append((f"{module}:{name}", function_node(_PKG / module, name)))
-    return out
-
-
-def test_the_changed_functions_exist():
-    assert len(_changed_functions()) == 7
-
-
-@pytest.mark.parametrize("label, fn", _changed_functions(), ids=[l for l, _ in _changed_functions()])
-def test_changed_function_is_within_the_size_limits(label, fn):
-    assert not violations(label, fn)

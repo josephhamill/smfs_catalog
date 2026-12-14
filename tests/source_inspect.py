@@ -7,29 +7,12 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Source inspection shared by the source-guard tests: find one function's AST
-node, and list the names a module imports.  Both read the file, never import
-it, so a guard can check a module that must not (or cannot) be imported.
+Source inspection shared by the source-guard tests: list the names a module
+imports.  It reads the file, never imports it, so a guard can check a module
+that must not (or cannot) be imported.
 """
 import ast
 from pathlib import Path
-
-
-def function_node(path, name, cls=None):
-    """The `def name` node at module level, or inside class `cls` when given.
-
-    Raises AssertionError when it is not there, so a renamed function fails
-    its guard loudly instead of being skipped.
-    """
-    scope = ast.parse(Path(path).read_text(encoding="utf-8")).body
-    if cls is not None:
-        scope = next((n.body for n in scope
-                      if isinstance(n, ast.ClassDef) and n.name == cls), [])
-    for node in scope:
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return node
-    where = f"{cls}." if cls else ""
-    raise AssertionError(f"{Path(path).name}: {where}{name} not found")
 
 
 def imported_names(path) -> list:

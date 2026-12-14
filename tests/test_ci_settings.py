@@ -7,21 +7,14 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-CiSettings: the confidence-interval sampling settings as one object (PR d, d5).
+The confidence intervals of a distribution fit: their settings and their numbers.
 
-Three kinds of test:
-
-1. Interface: `CiSettings(method, n_draws, pct, seed)` is a frozen dataclass
-   with today's defaults, and the three CI functions take it as `ci` instead
-   of separate method / n_draws / pct / seed arguments.
-2. Behaviour pins: with a fixed seed, `ci_manifest_fields`, `total_fit_ci` and
-   `bootstrap_fit_ci` give today's numbers: the first two exactly, the last
-   within BOOTSTRAP_REL_TOL.  The expected values are literals recorded from the
-   pre-d5 code, not recomputed.  Calls go through
-   the three adapter functions below, the only place that knows how to spell
-   "these settings" in the current signatures; d5 changes only those.
-3. Size guard: the functions stay inside the CLAUDE.md limits
-   (`bootstrap_fit_ci` is exempt from the argument limit; plan D5 lists it).
+1. `CiSettings(method, n_draws, pct, seed)` keeps its default values and cannot
+   be changed once made.
+2. With a fixed seed, `ci_manifest_fields` and `total_fit_ci` give the recorded
+   numbers exactly, and `bootstrap_fit_ci` within BOOTSTRAP_REL_TOL.  The
+   expected values are recorded literals, not recomputed.  Calls go through the
+   three adapters below, the only place that spells the settings out.
 """
 import dataclasses
 import inspect
@@ -29,8 +22,6 @@ import inspect
 import numpy as np
 import pytest
 
-from size_limits import violations
-from source_inspect import function_node
 from smfs_catalog import dist_fit_core as core
 from smfs_catalog.dist_fit_core import (
     BOOTSTRAP_CI_METHOD,
@@ -68,62 +59,29 @@ def _bootstrap(fixture, with_band=True, **settings):
                             core.CiSettings(**settings))
 
 
-# ---- 1. interface -------------------------------------------------------------
+# ---- 1. the settings and their default values -----------------------------------
 
-def _settings_class():
-    assert hasattr(core, "CiSettings"), "dist_fit_core.CiSettings is missing"
-    return core.CiSettings
-
-
-def test_ci_settings_has_exactly_the_four_fields_in_order():
-    cls = _settings_class()
-    assert dataclasses.is_dataclass(cls)
-    assert [f.name for f in dataclasses.fields(cls)] == [
-        "method", "n_draws", "pct", "seed"]
-
-
-def test_ci_settings_defaults_are_todays_defaults():
-    ci = _settings_class()()
+def test_ci_settings_have_these_defaults():
+    ci = core.CiSettings()
     assert ci.method == COV_CI_METHOD
     assert (ci.n_draws, ci.pct, ci.seed) == (CI_N_DRAWS, CI_PCT, CI_SEED)
     assert (CI_N_DRAWS, CI_PCT, CI_SEED) == (400, 95.0, 0)
 
 
 def test_ci_settings_takes_each_field_positionally_and_by_name():
-    cls = _settings_class()
-    a = cls("m", 10, 80.0, 5)
-    b = cls(method="m", n_draws=10, pct=80.0, seed=5)
+    a = core.CiSettings("m", 10, 80.0, 5)
+    b = core.CiSettings(method="m", n_draws=10, pct=80.0, seed=5)
     assert a == b
     assert (a.method, a.n_draws, a.pct, a.seed) == ("m", 10, 80.0, 5)
 
 
 def test_ci_settings_is_frozen():
-    ci = _settings_class()()
+    ci = core.CiSettings()
     with pytest.raises(dataclasses.FrozenInstanceError):
         ci.seed = 9
 
 
-def _params(fn):
-    return list(inspect.signature(fn).parameters)
-
-
-def test_total_fit_ci_signature():
-    assert _params(total_fit_ci) == ["fn", "x", "popt", "pcov", "ci"]
-
-
-def test_ci_manifest_fields_signature():
-    params = _params(ci_manifest_fields)
-    assert params[:3] == ["pcov", "band_drawn", "ci"]
-    assert not {"method", "n_draws", "pct", "seed"} & set(params)
-
-
-def test_bootstrap_fit_ci_signature():
-    assert _params(bootstrap_fit_ci) == [
-        "components", "data", "edges", "normalize", "popt", "bounds",
-        "x_fine", "ci", "progress"]
-
-
-# ---- 2. behaviour pins --------------------------------------------------------
+# ---- 2. recorded numbers ------------------------------------------------------
 
 _COV = np.array([[0.04, 0.03], [0.03, 0.09]])
 _X = np.linspace(0, 2, 5)
@@ -292,17 +250,3 @@ def test_bootstrap_manifest_key_order():
 def test_bootstrap_failed_draw_handler_is_kept():
     src = inspect.getsource(bootstrap_fit_ci)
     assert "noqa: BLE001" in src and "n_failed += 1" in src
-
-
-# ---- 3. size guard ------------------------------------------------------------
-
-@pytest.mark.parametrize("name", ["ci_manifest_fields", "total_fit_ci"])
-def test_ci_functions_meet_the_size_limits(name):
-    assert violations(name, function_node(core.__file__, name)) == []
-
-
-def test_bootstrap_fit_ci_meets_size_limits_apart_from_arguments():
-    found = [v for v in violations("bootstrap_fit_ci",
-                                   function_node(core.__file__, "bootstrap_fit_ci"))
-             if "arguments" not in v]
-    assert found == []

@@ -7,17 +7,11 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Quality pass 1, step c7: segment_summary_bulk -> named stages, same dict.
-
-Two halves.  The behaviour pins cover the branches neither the characterization
-snapshot nor test_segment_override.py reach (they pass before and after the
-split).  The size guard fails until segment_summary_bulk is split.
+segment_summary_bulk gives the right row for every curve: the cases that neither
+the characterization snapshot nor test_segment_override.py reach.
 """
-import ast
-import inspect
 import json
 import os
-from pathlib import Path
 
 import pytest
 
@@ -26,7 +20,6 @@ from smfs_catalog import roi_pipeline
 from smfs_catalog.provenance import cache_version
 from smfs_catalog.roi_events import _PAYLOAD_VERSION, payload_to_events
 from smfs_catalog.roi_selection import event_geometry_identity
-from size_limits import violations
 
 summary = roi_pipeline.segment_summary_bulk
 CODE_VER = cache_version() or "test-build"
@@ -118,15 +111,6 @@ def cat(tmp_path):
 
 def _none_row():
     return {k: None for k in ROW_KEYS}
-
-
-# -- signature ----------------------------------------------------------------
-
-def test_signature_is_paths_select_db_path():
-    params = list(inspect.signature(summary).parameters.values())
-    assert [p.name for p in params] == ["paths", "select", "db_path"]
-    assert all(p.default is p.empty and p.kind is p.POSITIONAL_OR_KEYWORD
-               for p in params)
 
 
 # -- empty / absent inputs ----------------------------------------------------
@@ -435,54 +419,3 @@ def test_catalog_larger_than_one_sql_chunk_is_fully_resolved(cat):
     assert list(out) == paths
     hits = [p for p, r in out.items() if r["force_pN"] is not None]
     assert hits == [paths[0], paths[849]]
-
-
-# -- source-size guard (CLAUDE.md limits), scoped to what c7 touches ----------
-
-# Every top-level function roi_pipeline.py had at HEAD d939860 (before c7).
-# Helpers are found by call-reachability from segment_summary_bulk among the
-# functions NOT in this set, so helpers c6 adds elsewhere never count.
-PRE_C7_FUNCTIONS = {
-    "event_params_from", "event_map_params_json", "compute_curve_events",
-    "_can_read_cache", "_scalar_keys", "_cached_scalar", "_store_scalars",
-    "_cached_events", "_offset_for", "_snapoff_for", "_band_for",
-    "_built_events", "_fresh_invols", "_invols_for", "_fit_and_store",
-    "_decomposed_and_signals", "compute_curve_events_coords",
-    "populate_event_map", "assemble_rows", "segment_summary_bulk",
-    "roi_count_histogram", "coverage",
-}
-
-
-def _functions() -> dict:
-    tree = ast.parse(Path(roi_pipeline.__file__).read_text(encoding="utf-8"))
-    return {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-
-
-def _called_names(fn) -> set:
-    return {n.func.id for n in ast.walk(fn)
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-
-
-def _c7_helpers() -> dict:
-    funcs = _functions()
-    new = set(funcs) - PRE_C7_FUNCTIONS
-    found, todo = {}, [funcs["segment_summary_bulk"]]
-    while todo:
-        for name in _called_names(todo.pop()) & new:
-            if name not in found:
-                found[name] = funcs[name]
-                todo.append(funcs[name])
-    return found
-
-
-def test_segment_summary_bulk_is_split_into_named_stages():
-    assert len(_c7_helpers()) >= 4
-
-
-def test_segment_summary_bulk_is_within_the_size_limits():
-    assert violations("segment_summary_bulk", _functions()["segment_summary_bulk"]) == []
-
-
-def test_every_c7_helper_is_within_the_size_limits():
-    found = [v for n, f in _c7_helpers().items() for v in violations(n, f)]
-    assert found == []

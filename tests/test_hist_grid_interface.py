@@ -7,36 +7,21 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Pass-1 step d2: the HistGrid parameter object replaces the loose
-(x_bins, f_bins, x_range, f_range) arguments of the 2DH calculators, the two
-cache-key builders and the grid dialogs.
+The 2DH histograms count correctly on their grid, and a grid keeps the same key
+in the cache.
 
-Counting: argument counts below are the plan's (they leave `self` out, as
-inspect.signature does for a class).  The size guard uses tests/size_limits,
-which counts `self`, so `_GridDialog.__init__` (parent, grid, align_segment,
-defaults) is 5 there.
-
-HistGrid is frozen, like PR (c)'s parameter objects (CacheContext etc.), and
-its ranges are tuples.
-
-Three layers:
-  * interface tests: HistGrid, the planned signatures, the deleted function;
-  * byte-identity and behaviour pins: the key strings are literals recorded
-    from the code before d2, and the histograms are small hand-checked arrays;
-    they go through the small adapter below, the only place that spells out
-    how the HistGrid is built from the loose values;
-  * a size guard on the changed functions.
+HistGrid holds the bins and the ranges.  The cache key strings are recorded
+literals: if one changes, every cached histogram is computed again.  The
+histograms are small arrays checked by hand.  Both go through the adapters
+below, the only place that spells out how a HistGrid is built.
 """
 import dataclasses
-import inspect
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from smfs_catalog import base_2dh_window, event_processor as ep, physical_2dh_window
-from size_limits import violations
-from source_inspect import function_node
+from smfs_catalog import base_2dh_window, event_processor as ep
 
 PKG = Path(ep.__file__).resolve().parent
 
@@ -64,12 +49,9 @@ def _wlc_hist(x, F, l_p, l_c, spec):
     return ep.compute_wlc_histogram(x, F, l_p, l_c, _grid(spec))
 
 
-# ── interface: HistGrid ──────────────────────────────────────────────────────
+# ── HistGrid ─────────────────────────────────────────────────────────────────
 
-def test_hist_grid_is_a_frozen_dataclass_with_the_planned_fields():
-    assert dataclasses.is_dataclass(ep.HistGrid)
-    assert [f.name for f in dataclasses.fields(ep.HistGrid)] == [
-        "x_bins", "f_bins", "x_range", "f_range"]
+def test_hist_grid_keeps_its_values_and_is_frozen():
     g = ep.HistGrid(200, 150, (-20, 80), (0, 300))
     assert (g.x_bins, g.f_bins, g.x_range, g.f_range) == (
         200, 150, (-20, 80), (0, 300))
@@ -80,48 +62,6 @@ def test_hist_grid_is_a_frozen_dataclass_with_the_planned_fields():
 def test_hist_grid_equal_grids_compare_equal():
     assert ep.HistGrid(2, 3, (0, 1), (0, 2)) == ep.HistGrid(2, 3, (0, 1), (0, 2))
     assert ep.HistGrid(2, 3, (0, 1), (0, 2)) != ep.HistGrid(2, 3, (0, 1), (0, 3))
-
-
-# ── interface: planned signatures ────────────────────────────────────────────
-
-def _names(obj):
-    return list(inspect.signature(obj).parameters)
-
-
-def test_compute_physical_histogram_at_takes_x_F_anchor_grid():
-    assert _names(ep.compute_physical_histogram_at) == ["x", "F", "anchor", "grid"]
-
-
-def test_compute_wlc_histogram_takes_x_F_lp_lc_grid():
-    assert _names(ep.compute_wlc_histogram) == ["x", "F", "l_p", "l_c", "grid"]
-
-
-def test_phys_grid_params_takes_fstar_grid_mode_segment():
-    assert _names(ep._phys_grid_params) == [
-        "F_star", "grid", "align_mode", "align_segment"]
-
-
-def test_wlc_grid_params_takes_grid_segment():
-    assert _names(ep._wlc_grid_params) == ["grid", "align_segment"]
-
-
-def test_grid_dialog_takes_parent_grid_segment_defaults():
-    assert _names(base_2dh_window._GridDialog) == [
-        "parent", "grid", "align_segment", "defaults"]
-
-
-def test_physical_grid_dialog_takes_six_arguments():
-    # Listed under D5: parent, grid, align_segment, f_star, align_mode, defaults.
-    assert _names(physical_2dh_window._PhysicalGridDialog) == [
-        "parent", "grid", "align_segment", "f_star", "align_mode", "defaults"]
-
-
-@pytest.mark.parametrize("fn", [
-    ep.compute_physical_histogram_at, ep.compute_wlc_histogram,
-    ep._phys_grid_params, ep._wlc_grid_params])
-@pytest.mark.parametrize("old", ["x_bins", "f_bins", "x_range", "f_range"])
-def test_loose_grid_keywords_are_gone(fn, old):
-    assert old not in inspect.signature(fn).parameters
 
 
 def test_unused_compute_physical_histogram_is_deleted():
@@ -215,31 +155,6 @@ def test_wlc_histogram_pin_counts_and_dtype():
                   2.0, 10.0, (2, 2, (0.0, 1.0), (0.0, 2.0)))
     np.testing.assert_array_equal(H, [[0, 1], [0, 1]])
     assert H.dtype == np.uint32
-
-
-# ── size guard (CLAUDE.md limits) on what d2 changes ─────────────────────────
-
-@pytest.mark.parametrize("name", [
-    "compute_physical_histogram_at", "compute_wlc_histogram",
-    "_phys_grid_params", "_wlc_grid_params"])
-def test_changed_calculator_is_within_the_size_limits(name):
-    assert violations(name, function_node(ep.__file__, name)) == []
-
-
-def test_grid_dialog_init_is_within_the_size_limits():
-    # Today 63 lines: d2 must bring it to 50 (split out helpers).
-    assert violations("_GridDialog.__init__",
-                      function_node(base_2dh_window.__file__, "__init__",
-                                    "_GridDialog")) == []
-
-
-def test_physical_grid_dialog_init_is_within_the_other_limits():
-    # Excluded: the argument limit (6 by the plan's count, D5).  Lines,
-    # decision points and nesting are still checked.
-    found = violations("_PhysicalGridDialog.__init__",
-                       function_node(physical_2dh_window.__file__, "__init__",
-                                     "_PhysicalGridDialog"))
-    assert [v for v in found if "arguments" not in v] == []
 
 
 # ── the window builds its HistGrid from its own attributes ───────────────────

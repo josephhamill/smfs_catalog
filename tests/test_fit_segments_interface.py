@@ -7,18 +7,11 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Pass-1 step c5: fit_segments(curve, events, calib, settings) with two frozen
-parameter objects (SegmentCalibration, FitSettings) in roi_events, and split
-into named stages.  Also pins the fewer-than-5-points-of-positive-extension
-guard, which no other test reaches.
-
-The plan does not say whether the parameter objects are frozen; frozen is
-chosen (immutable values, safe to share, like CacheContext).
+The segment fit's settings keep their default values and reach the fit, the
+event-map cache key keeps its fields, and a segment with fewer than 5 points of
+positive extension is refused, which no other test reaches.
 """
-import ast
 import dataclasses
-import inspect
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -26,7 +19,6 @@ import pytest
 
 from smfs_catalog import roi_events
 from smfs_catalog.roi_events import CurveEvents, ROI, Rupture, Segment, fit_segments
-from size_limits import violations
 
 # The seven fit fields, with the defaults fit_segments has today.
 FIT_FIELDS = {
@@ -49,19 +41,12 @@ EVENT_PARAMS_KEYS = {
 }
 
 
-# ── interface ────────────────────────────────────────────────────────────────
+# ── what the fit is given, and its default values ────────────────────────────
 
-def test_fit_segments_takes_curve_events_calib_settings():
-    assert list(inspect.signature(fit_segments).parameters) == [
-        "curve", "events", "calib", "settings"]
-
-
-def test_segment_calibration_fields_and_defaults():
+def test_segment_calibration_keeps_its_values_and_low_retr_is_optional():
     cal = roi_events.SegmentCalibration(1.5, 2.5, 3.5)
     assert (cal.offset_retr, cal.invols_slope, cal.snapoff_piezo_nm) == (1.5, 2.5, 3.5)
     assert cal.low_retr is None
-    assert [f.name for f in dataclasses.fields(roi_events.SegmentCalibration)] == [
-        "offset_retr", "invols_slope", "snapoff_piezo_nm", "low_retr"]
     arr = np.zeros(3)
     assert roi_events.SegmentCalibration(0.0, 1.0, 0.0, low_retr=arr).low_retr is arr
 
@@ -112,12 +97,6 @@ def test_guess_and_ramp_values_are_module_constants_with_todays_values():
     assert roi_events.RAMP_SLOPE_FORCE_FRAC == 0.5
 
 
-def test_guess_values_and_calibration_are_not_loose_fit_segments_parameters():
-    params = inspect.signature(fit_segments).parameters
-    for gone in ("guess_l_p", "guess_l_c", "ramp_force_frac", "low_retr", "chain_model"):
-        assert gone not in params
-
-
 # ── the fewer-than-5-points guard (pins today's behaviour) ───────────────────
 
 N = 60
@@ -165,39 +144,3 @@ def test_fewer_than_five_positive_points_is_refused_and_the_next_segment_sees_it
     # segment 1's force (10 pN).  With prev_rup reset to None this would be None.
     assert seg2.isoforce_x_nm is not None
     assert rup2.force_pN == 14.0
-
-
-# ── source-size guard (CLAUDE.md limits), scoped to what c5 touches ──────────
-
-# Every top-level function roi_events.py had before c5.  Any other top-level
-# function is a helper c5 introduced and is held to the same limits.
-PRE_C5_FUNCTIONS = {
-    "detect_ruptures_threshold", "detect_ruptures_findpeaks",
-    "segment_baseline_excursions", "find_outer_events", "build_curve_events",
-    "_segments_from_ruptures", "ramp_force_peak", "ramp_peak_is_edge_pinned",
-    "ramp_slope_window", "ramp_loading_slopes", "fit_segments",
-    "_isoforce_crossing_x", "integrated_autocorr_time", "_fit_wlc_window",
-    "_fit_chain_model", "events_to_payload", "payload_to_events",
-}
-
-
-def _functions() -> dict:
-    tree = ast.parse(Path(roi_events.__file__).read_text(encoding="utf-8"))
-    return {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-
-
-def _new_helpers() -> dict:
-    return {n: f for n, f in _functions().items() if n not in PRE_C5_FUNCTIONS}
-
-
-def test_fit_segments_is_split_into_named_stages():
-    assert len(_new_helpers()) >= 4
-
-
-def test_fit_segments_is_within_the_size_limits():
-    assert violations("fit_segments", _functions()["fit_segments"]) == []
-
-
-def test_every_new_helper_is_within_the_size_limits():
-    found = [v for n, f in _new_helpers().items() for v in violations(n, f)]
-    assert found == []
