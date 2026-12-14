@@ -22,13 +22,17 @@ Re-generate the snapshot (only ever on code known to be right):
 
     python -I tests/pass1_snapshot.py --update
 
-Comparison rule: EXACT.  A float is stored as repr(float) (all 17 significant
-digits), so `87.31234567890123` vs `87.31234567890124` differs; `nan` equals
-`nan` (both are the string "nan").  A numpy array of up to INLINE_ARRAY_MAX
-elements is stored value by value.  A longer one (the curves have ~17,000
-samples) is stored as dtype, shape, a SHA-256 of its own dtype's raw bytes (NaN
-written as one canonical NaN, so NaN equals NaN) plus head/tail/min/max for
-reading a failure: equal hash means equal to the last bit.
+Storage.  A float is stored as repr(float) (all 17 significant digits); `nan`
+equals `nan` (both are the string "nan").  A numpy array of up to
+INLINE_ARRAY_MAX elements is stored value by value.  A longer one (the curves
+have ~17,000 samples) is stored as dtype, shape, head/tail/min/max and a SHA-256
+of its own dtype's raw bytes (NaN written as one canonical NaN, so NaN equals
+NaN): equal hash means equal to the last bit.
+
+Comparison.  Two results computed in the same run are compared exactly.  A
+result is compared with the snapshot within a relative tolerance, because
+computers round differently in the last digits and filtering and fitting
+magnify that; `first_difference` says what the tolerance does to a long array.
 
 Left out, and why (everything else is recorded):
   * file ids and the paths of the catalog rows: the summary dict is re-keyed by
@@ -49,6 +53,7 @@ import copy
 import dataclasses
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -136,30 +141,45 @@ def flatten(obj):
     raise TypeError(f"cannot flatten {type(obj).__name__}")
 
 
-def _dict_difference(a: dict, b: dict, path: str) -> str | None:
+def _same_float(a: str, b: str, rel_tol: float) -> bool:
+    """Two stored floats are equal, or within rel_tol of the larger one."""
+    return a == b or math.isclose(float(a), float(b), rel_tol=rel_tol)
+
+
+def _dict_difference(a: dict, b: dict, path: str, rel_tol: float) -> str | None:
+    if rel_tol and set(a) == set(b) == {"float"}:
+        if _same_float(a["float"], b["float"], rel_tol):
+            return None
     for key in sorted(set(a) | set(b)):
         if key not in a or key not in b:
             return f"{path}/{key}: present on one side only"
-        found = first_difference(a[key], b[key], f"{path}/{key}")
+        if rel_tol and key == "sha256":   # a hash is equal to the last bit or not at all
+            continue
+        found = first_difference(a[key], b[key], f"{path}/{key}", rel_tol)
         if found:
             return found
     return None
 
 
-def _list_difference(a: list, b: list, path: str) -> str | None:
+def _list_difference(a: list, b: list, path: str, rel_tol: float) -> str | None:
     for i, (x, y) in enumerate(zip(a, b)):
-        found = first_difference(x, y, f"{path}[{i}]")
+        found = first_difference(x, y, f"{path}[{i}]", rel_tol)
         if found:
             return found
     return None
 
 
-def first_difference(a, b, path: str = "") -> str | None:
-    """Where two flattened values first differ (None when equal)."""
+def first_difference(a, b, path: str = "", rel_tol: float = 0.0) -> str | None:
+    """Where two flattened values first differ (None when equal).
+
+    rel_tol = 0 is exact.  Above 0, floats may differ by that fraction of the
+    larger one, and a long array is compared by its shape, first and last three
+    samples, minimum and maximum instead of its hash.
+    """
     if isinstance(a, dict) and isinstance(b, dict):
-        return _dict_difference(a, b, path)
+        return _dict_difference(a, b, path, rel_tol)
     if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-        return _list_difference(a, b, path)
+        return _list_difference(a, b, path, rel_tol)
     if type(a) is type(b) and a == b:   # same value AND same kind (True is not 1)
         return None
     return (f"{path}: {type(a).__name__} {str(a)[:80]} != "

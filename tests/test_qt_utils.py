@@ -84,9 +84,9 @@ def test_session_header_handles_nullable_metadata() -> None:
     assert app is not None
 
 
-def test_raw_curve_metadata_labels_belong_to_visible_panel() -> None:
+def test_raw_curve_metadata_labels_belong_to_visible_panel(catalog) -> None:
     app = QApplication.instance() or QApplication([])
-    win = RawCurveWindow(fakeworker.FakeWorker())
+    win = RawCurveWindow(fakeworker.FakeWorker(), db_path=catalog)
     win.show()
     app.processEvents()
 

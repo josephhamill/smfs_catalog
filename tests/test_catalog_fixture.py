@@ -1,8 +1,19 @@
-"""The shared mock catalog gives a real-schema database with known rows."""
+"""The shared mock catalog gives a real-schema database with known rows, and no
+test can open the catalog a person works in."""
+import os
 import sqlite3
+
+import pytest
 
 from conftest import add_files
 from smfs_catalog import db
+
+
+def test_the_default_catalog_cannot_be_opened_from_a_test():
+    assert db.DEFAULT_DB_PATH == os.environ["SMFS_DB_PATH"]
+    assert not os.path.exists(os.path.dirname(db.DEFAULT_DB_PATH))
+    with pytest.raises(sqlite3.OperationalError):
+        db.get_connection()
 
 
 def _count(path, table="files"):

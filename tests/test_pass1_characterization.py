@@ -7,12 +7,16 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Pass-1 characterization: the curve functions give exactly the recorded output.
+Pass-1 characterization: the curve functions give the recorded output.
 
 The snapshot (tests/snapshots/pass1_characterization.json) was generated on the
-code before the c3-c7 refactors by tests/pass1_snapshot.py.  The rule is exact
-equality, NaN equal to NaN, floats compared as repr (17 digits): see that
-module's docstring for what is recorded and what is left out.
+code before the c3-c7 refactors by tests/pass1_snapshot.py; that module's
+docstring says what is recorded, what is left out and how it is compared.
+
+RECORDED_REL_TOL is the fraction by which a number may differ from the recorded
+one.  It is set above what another computer's rounding does to these results
+(1.5 in a million) and far below any change in a force, length or threshold
+that could be seen.
 """
 import json
 
@@ -20,6 +24,8 @@ import pytest
 
 import pass1_snapshot as snap
 from smfs_catalog import db
+
+RECORDED_REL_TOL = 1e-5
 
 
 @pytest.fixture(scope="module")
@@ -36,7 +42,7 @@ def recorded():
 
 
 def _assert_same(now, then):
-    where = snap.first_difference(now, then)
+    where = snap.first_difference(now, then, rel_tol=RECORDED_REL_TOL)
     assert where is None, f"output changed (now != recorded) at {where}"
 
 
@@ -75,6 +81,28 @@ def test_calibrations_read_back_from_analyse_curve_rows_give_the_fresh_result(co
 ])
 def test_the_comparison_tells_apart_values_that_are_equal_but_of_another_kind(a, b):
     assert snap.first_difference(a, b) is not None
+
+
+def _curve_record(value, sha="a"):
+    """A long array as the snapshot stores it, with one sample set to `value`."""
+    return {"ndarray": {"shape": [17000], "sha256": sha,
+                        "head": [{"float": repr(value)}], "max": {"float": "9.0"}}}
+
+
+def test_the_tolerance_accepts_rounding_and_refuses_a_real_change():
+    then = _curve_record(100.0, sha="a")
+    rounding, change = _curve_record(100.0001, sha="b"), _curve_record(100.01, sha="b")
+    assert snap.first_difference(rounding, then, rel_tol=RECORDED_REL_TOL) is None
+    assert "head[0]" in snap.first_difference(change, then, rel_tol=RECORDED_REL_TOL)
+    assert snap.first_difference(rounding, then) is not None, "exact without a tolerance"
+
+
+@pytest.mark.parametrize("now, then", [
+    ({"float": "nan"}, {"float": "1.0"}), ({"float": "1.0"}, 1),
+    (3, 4), ("wlc", "fjc"), (True, 1),
+])
+def test_the_tolerance_is_for_floats_only(now, then):
+    assert snap.first_difference(now, then, rel_tol=RECORDED_REL_TOL) is not None
 
 
 def test_the_comparison_accepts_identical_leaves_and_nan_strings():

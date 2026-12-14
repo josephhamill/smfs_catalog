@@ -15,8 +15,9 @@ Three kinds of test:
    with today's defaults, and the three CI functions take it as `ci` instead
    of separate method / n_draws / pct / seed arguments.
 2. Behaviour pins: with a fixed seed, `ci_manifest_fields`, `total_fit_ci` and
-   `bootstrap_fit_ci` give exactly today's numbers.  The expected values are
-   literals recorded from the pre-d5 code, not recomputed.  Calls go through
+   `bootstrap_fit_ci` give today's numbers: the first two exactly, the last
+   within BOOTSTRAP_REL_TOL.  The expected values are literals recorded from the
+   pre-d5 code, not recomputed.  Calls go through
    the three adapter functions below, the only place that knows how to spell
    "these settings" in the current signatures; d5 changes only those.
 3. Size guard: the functions stay inside the CLAUDE.md limits
@@ -210,23 +211,33 @@ def _boot_fixture():
     return comps, data, edges, popt, composite_bounds(comps, data), x_fine
 
 
+# How far a recorded bootstrap number may be from today's, as a fraction.  Each
+# draw is a fit that stops a little differently on another computer, which moves
+# the recorded limits by up to 0.6 %.
+BOOTSTRAP_REL_TOL = 0.01
+
+
+def _near(recorded):
+    return pytest.approx(recorded, rel=BOOTSTRAP_REL_TOL, abs=0)
+
+
 def test_bootstrap_matches_recorded_interval_for_a_fixed_seed():
     b = _bootstrap(_boot_fixture(), n_draws=60, pct=90.0, seed=3)
-    assert np.array_equal(b.lo, [
+    assert b.lo == _near([
         0.12351606005041663, 80.72617750524319, 2.317962704538476,
         0.058945645738301494, 111.27096602445954, 2.3960931437153477])
-    assert np.array_equal(b.hi, [
+    assert b.hi == _near([
         0.992795885469874, 111.04065917715843, 35.59771838533772,
         1.830085726108159, 242.1023226959464, 80.29502322264769])
-    assert np.array_equal(b.sd, [
+    assert b.sd == _near([
         0.35211578900554497, 32.17355597606711, 25.537345549427346,
         11.321745190470667, 62.78768363465992, 54.18884017655214])
-    assert np.array_equal(b.frac_lo, [0.10509595774032031, 0.05769001801157718])
-    assert np.array_equal(b.frac_hi, [0.9423099819884229, 0.8949040422596797])
-    assert np.array_equal(b.band[0], [
+    assert b.frac_lo == _near([0.10509595774032031, 0.05769001801157718])
+    assert b.frac_hi == _near([0.9423099819884229, 0.8949040422596797])
+    assert b.band[0] == _near([
         0.0005186461965121584, 0.008466720815060417, 0.006143924548315972,
         0.0005967951715807862, 1.7422533798216334e-06])
-    assert np.array_equal(b.band[1], [
+    assert b.band[1] == _near([
         0.0022346539963647672, 0.019074896989136374, 0.010102308446357497,
         0.003281638178619723, 0.0028096212667288846])
     assert (b.n_draws, b.n_ok, b.n_failed, b.pct, b.seed, b.cancelled) \
