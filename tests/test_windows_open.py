@@ -11,8 +11,10 @@ Each of these windows and dialogs opens on a catalog of analysed curves and
 shows that catalog's data: the force spectrum, the categorical statistics, the
 WLC fit viewer, the isoforce viewer, and the Add data, Remove files, Repoint,
 Define metadata and Date picker dialogs.  A window that raises when it opens,
-or opens empty, fails here.  The FFT window is left out on purpose: the owner
-calls it vestigial.
+or opens empty, fails here; so does one that, showing that data, cannot be
+made small enough for a laptop screen (laptop_screen.py, the screen
+test_window_sizing.py holds the other windows to).  The FFT window is left
+out on purpose: the owner calls it vestigial.
 
 The catalog is made once for the whole file, by the app's own code.  Six files
 are registered, one per synthetic curve in curve_factory (one_rupture,
@@ -35,6 +37,7 @@ from PyQt6.QtWidgets import (
 )
 
 import curve_factory as cf
+import laptop_screen
 from smfs_catalog import curve_analysis, db, quantities, roi_pipeline, variables
 
 # one file per variant, in this order, and its measured date: three files on each date
@@ -286,3 +289,51 @@ def test_date_picker_dialog_lists_each_measured_date_with_its_file_count(analyse
         assert listed == [f"{d}    ({n} files)" for d, n in per_date.items()]
     finally:
         dlg.close()
+
+
+WINDOWS = ["ForceSpectrumWindow", "CategoricalStatsWindow", "WlcViewWindow",
+           "IsoforceWindow", "AddDataDialog", "RemoveFilesDialog", "RepointDataDialog",
+           "BulkMetadataDialog", "DatePickerDialog"]
+
+
+def _build(name, analysed, empty_catalog):
+    """The window called `name`, built on the catalog as its test above builds it."""
+    from smfs_catalog.add_data_dialog import AddDataDialog
+    from smfs_catalog.bulk_metadata_dialog import BulkMetadataDialog
+    from smfs_catalog.categorical_window import CategoricalStatsWindow
+    from smfs_catalog.date_picker_dialog import DatePickerDialog
+    from smfs_catalog.force_spectrum_window import ForceSpectrumWindow
+    from smfs_catalog.isoforce_window import IsoforceWindow
+    from smfs_catalog.remove_files_dialog import RemoveFilesDialog
+    from smfs_catalog.repoint_dialog import RepointDataDialog
+    from smfs_catalog.wlc_view_window import WlcViewWindow
+    db_path, paths, variant_of, event_paths = analysed
+    builders = {
+        "ForceSpectrumWindow": lambda: ForceSpectrumWindow(
+            event_paths, db_path, caption="test"),
+        "CategoricalStatsWindow": lambda: CategoricalStatsWindow(
+            "event", "Event", [(r["path"], r["event"]) for r in db.list_queue(db_path)],
+            db_path, session_info=None),
+        "WlcViewWindow": lambda: WlcViewWindow(event_paths, 0, db_path),
+        "IsoforceWindow": lambda: IsoforceWindow(
+            [p for p in event_paths if variant_of[p] == "rising_two_rupture"], 0, db_path,
+            population="hit"),
+        "AddDataDialog": lambda: AddDataDialog(empty_catalog),
+        "RemoveFilesDialog": lambda: RemoveFilesDialog(paths, db_path),
+        "RepointDataDialog": lambda: RepointDataDialog(db_path),
+        "BulkMetadataDialog": lambda: BulkMetadataDialog(paths, db_path),
+        "DatePickerDialog": lambda: DatePickerDialog(db_path),
+    }
+    return builders[name]()
+
+
+@pytest.mark.parametrize("name", WINDOWS)
+def test_the_window_fits_a_laptop_screen(name, analysed, curve_files, catalog):
+    width, height = laptop_screen.minimum_size(_build(name, analysed, catalog))
+    assert width <= laptop_screen.MAX_WIDTH, (
+        f"{name} cannot be made narrower than {width} px, so it opens with its "
+        f"right-hand edge off a {laptop_screen.MAX_WIDTH} px screen.")
+    assert height <= laptop_screen.MAX_HEIGHT, (
+        f"{name} cannot be made shorter than {height} px, so its title bar lands "
+        f"above the top of a {laptop_screen.MAX_HEIGHT} px screen and the window "
+        f"cannot be dragged back.")

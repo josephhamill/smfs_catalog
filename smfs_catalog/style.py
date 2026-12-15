@@ -57,9 +57,6 @@
 #
 # Anything that reacts to a user belongs in widgets.py or its owning window.
 # Returning an appearance value stays here; applying it is the caller's job.
-#
-# tests/test_style_is_single_source.py enforces the import boundary and prevents
-# other modules from naming colours or inventing typography.
 
 from __future__ import annotations
 

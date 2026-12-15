@@ -10,20 +10,19 @@
 Every window opens inside the screen it lands on, whatever the screen.
 
 What is checked:
-(a) no window module calls resize() with a literal size: windows open through
-    qt_utils.fit_on_screen(), which shrinks the size to the screen's free
-    area, so a window never opens larger than the screen;
-(b) no FlowLayout (a row of controls that wraps) is sent addStretch,
+(a) no FlowLayout (a row of controls that wraps) is sent addStretch,
     addSpacing or addLayout, which it does not have: the window would fail to
     open;
-(b2) no spin box is pinned to a pixel width, which clips its digits on a
+(b) no spin box is pinned to a pixel width, which clips its digits on a
     screen with another font size or scaling;
 (c) the dashboard, decomposition, ROI, Explore Events (empty, and with long
     readouts) and Hit criteria windows can be made no wider than 1440 px and
-    no taller than 900 px, so they fit a laptop screen with a taskbar.
+    no taller than 900 px, so they fit a laptop screen with a taskbar.  The
+    windows of test_windows_open.py are measured there, on a catalog of
+    analysed curves, against the same screen (laptop_screen.py).
 
-(a), (b) and (b2) read the source of the app's modules, so they cover the
-windows a test cannot open; (c) opens the windows that can be.
+(a) and (b) read the source of the app's modules, so they cover the windows
+a test cannot open; (c) opens the windows that can be.
 """
 import os
 import re
@@ -36,41 +35,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tmpdirs                                              # noqa: E402
 
 import checkstyle
+from laptop_screen import MAX_HEIGHT, MAX_WIDTH, minimum_size
 
 check = checkstyle.CheckRunner()
 
 PKG = pathlib.Path(__file__).resolve().parent.parent / "smfs_catalog"
 
-# Modules that own a top-level window or dialog.  qt_utils is where the helper
-# itself lives, so it is the one place allowed to call resize().
-WINDOW_FILES = sorted(
-    p for p in PKG.glob("*.py")
-    if p.name.endswith(("_window.py", "_dialog.py")) or p.name == "display_roi.py"
-)
 
-check("there are window modules to inspect", len(WINDOW_FILES) > 15,
-      f"found only {len(WINDOW_FILES)}")
-
-
-# ── (a) nobody calls resize() with a literal size ────────────────────────────
-
-_LITERAL_RESIZE = re.compile(r"\.resize\(\s*\d")
-
-offenders = []
-for path in WINDOW_FILES:
-    for n, line in enumerate(path.read_text().splitlines(), 1):
-        if _LITERAL_RESIZE.search(line):
-            offenders.append(f"{path.name}:{n}  {line.strip()}")
-
-check(
-    "no window module calls resize() with a literal size",
-    not offenders,
-    "these must go through qt_utils.fit_on_screen(), which clamps to the "
-    "screen's available geometry:\n  " + "\n  ".join(offenders),
-)
-
-
-# ── (b) no QBoxLayout-only method is sent to a FlowLayout ────────────────────
+# ── (a) no QBoxLayout-only method is sent to a FlowLayout ────────────────────
 
 _BOX_ONLY = ("addStretch", "addSpacing", "addLayout")
 
@@ -96,14 +68,13 @@ check(
 )
 
 
-# ── (b2) a numeric input is never pinned to a pixel width ────────────────────
+# ── (b) a numeric input is never pinned to a pixel width ─────────────────────
 #
 # A QSpinBox/QDoubleSpinBox computes its own width from the font, its range,
 # its decimals and its suffix, so it is correct at any DPI.  setFixedWidth()
-# replaces that with a constant measured on one machine's font -- which is why
-# "Trim pts: 100" rendered as "1·" and "Prominence: 0.100" as "0.1(" on a
-# Windows box at a different scaling.  setMinimumWidth is fine: Qt takes the
-# larger of it and the widget's own hint, so it can still grow.
+# replaces that with a constant measured on one machine's font, so on a screen
+# at another scaling "Trim pts: 100" shows as "1·".  setMinimumWidth is fine:
+# Qt takes the larger of it and the widget's own hint, so it can still grow.
 
 spin_names = set()
 for path in PKG.glob("*.py"):
@@ -129,14 +100,6 @@ check(
 
 # ── (c) the buildable windows fit a laptop ───────────────────────────────────
 
-MAX_WIDTH = 1440
-# Height matters as much as width and is worse when it fails: a window taller
-# than the screen puts its title bar above the desktop, and there is then
-# nothing left to grab to drag it back.  900 leaves room for a taskbar on a
-# 1080 screen.  The dashboard's minimum was 1200 px until its splitter
-# sections were given an explicit floor.
-MAX_HEIGHT = 900
-
 from PyQt6.QtWidgets import QApplication          # noqa: E402
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -157,9 +120,9 @@ def _event_summary_with_readouts():
     text it holds in front of data.
 
     An empty window's readouts are a few words long, so measuring one proves
-    nothing about the window a user opens — which is how a 2056 px minimum
-    reached a 1920 px screen. A QLabel offers its whole single-line text as
-    its width hint, so these labels are exactly where that width comes from.
+    nothing about the window a user opens. A QLabel offers its whole
+    single-line text as its width hint, so these labels are exactly where that
+    width comes from.
     """
     win = event_summary_window.EventSummaryWindow([], _DB)
     win._stats_label.setText(
@@ -195,12 +158,7 @@ CASES = [
 
 for name, build in CASES:
     try:
-        win = build()
-        win.show()
-        app.processEvents()
-        hint = win.minimumSizeHint()
-        width, height = hint.width(), hint.height()
-        win.close()
+        width, height = minimum_size(build())
     except Exception as exc:                       # pragma: no cover
         check(f"{name} can be constructed headlessly", False, repr(exc))
         continue

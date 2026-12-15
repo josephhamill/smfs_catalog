@@ -31,7 +31,13 @@ testpaths = ["tests"]
 pythonpath = [".", "tests"]
 # -r a: summarise every non-passing outcome at the end.  These guards are read
 # by someone who wants to know WHICH invariant broke without scrolling.
-addopts = "-r a"
+# -m "not real_data": an ordinary run leaves out the tests that read your
+# catalog and /afm_data, so its answer depends only on the code.  Run them
+# with `python -m pytest -m real_data`: a -m on the command line wins.
+addopts = '-r a -m "not real_data"'
+markers = [
+    "real_data: reads the live catalog (read-only) and /afm_data; runs only when asked for with -m real_data",
+]
 
 [tool.pyinstaller]
 # Packaging config to be filled in as part of the PyInstaller packaging issue.

@@ -19,6 +19,15 @@ python -m pytest -q tests/test_scope.py::test_name    # one test
 A passing run ends with a line counting the tests passed and skipped; a
 failing one names each failed test and shows the values that differed.
 
+An ordinary run leaves out the four real builds of `test_build_catalog.py`
+(H4), counted as "deselected": they read your catalog, read-only, and the
+curves under `/afm_data`, so their answer depends on your data as well as the
+code. Run them when the build script or the catalog's layout changes:
+
+```bash
+python -m pytest -q -m real_data
+```
+
 Some files are written as a story: a run of `check("what must hold", ...)`
 lines that execute when pytest loads the file. Each check is still reported as
 its own test, named by its sentence (see `checkstyle.py`).
@@ -27,9 +36,8 @@ Some tests are skipped, on purpose, when what they need is absent:
 
 - the release check of `test_version_is_current.py`, on any commit that is
   not a tagged release;
-- the four real builds of `test_build_catalog.py`, without your catalog and
-  `/afm_data`. When both are present they read your catalog without changing
-  it (read-only);
+- the four real builds of `test_build_catalog.py`, when asked for, without
+  your catalog and `/afm_data`;
 - the v1.3.0 upgrade test of `test_catalog_version.py`, without
   `~/.local/share/smfs_catalog/test_v1.3.0.db`, the test catalog built with
   v1.3.0's code by `scripts/build_catalog.py`. The test works on a copy.
@@ -100,7 +108,7 @@ ruptures and fits.**
 - **A13** `test_loading_rate.py`: loading rates could disagree with the
   loading stiffness, be biased low, or be guessed when the sample rate is
   missing.
-- **A14** `test_curve_analysis_contract.py`: a curve could be saved with
+- **A14** `test_saved_curve_analysis.py`: a curve could be saved with
   results from two parameter sets, or a failed calculation recorded as a
   non-event.
 - **A15** `test_analysis_worker.py`: a file could be classified when its data
@@ -228,8 +236,9 @@ values you type.**
 
 **E. Windows: what you see on screen.**
 
-- **E1** `test_windows_open.py`: a window or dialog could fail to open, or
-  open empty, on a catalog of analysed curves.
+- **E1** `test_windows_open.py`: a window or dialog could fail to open, open
+  empty, or open too large for a laptop screen, on a catalog of analysed
+  curves.
 - **E2** `test_rawcurve_window.py`: the curve viewer could show the wrong
   curve, hide its errors, or draw held curves as empty plots.
 - **E3** `test_class_lineplot_window.py`: the non-events window could show the
@@ -262,9 +271,9 @@ values you type.**
   or a plot line show raw markup.
 - **E17** `test_palette.py`: two colours on one plot could look the same,
   especially to a colour-blind reader.
-- **E18** `test_style_is_single_source.py`: windows could use colours or fonts
-  outside the app's palette, so one thing looks different from window to
-  window.
+- **E18** `test_colours_carry_their_meaning.py`: a verdict could have no row
+  colour, status text be too pale to read, lists and tables show a selection
+  differently, or a cluster change colour from window to window.
 - **E19** `test_sample_marks.py`: the dots/line switch could miss some traces,
   or forget your choice.
 - **E20** `test_signals_blocked.py`: a box could stay dead after the app fills
@@ -322,7 +331,8 @@ never looks like an empty result.**
 **T. Test helpers: files the tests use, and the tests of those helpers.**
 
 - **T1** `conftest.py`: points the app's default catalog at a folder that does
-  not exist, so no test can open yours; builds the shared test catalog.
+  not exist, so no test of an ordinary run can open yours; builds the shared
+  test catalog.
 - **T2** `test_catalog_fixture.py`: a test could open your catalog, or the
   shared test catalog start from wrong data.
 - **T3** `curve_factory.py`: makes the synthetic curves.
@@ -335,6 +345,8 @@ never looks like an empty result.**
 - **T7** `tmpdirs.py`: temporary folders that are removed after the run.
 - **T8** `checkstyle.py`: turns each `check(...)` of the story-style files into
   its own reported test.
+- **T9** `laptop_screen.py`: the smallest screen every window must fit,
+  1440 × 900 px, and how E1 and E15 measure a window against it.
 
 ## R. Tests that read the app's source
 
@@ -348,15 +360,16 @@ would meet; the first three are your rules.
 - **R2 Errors are shown**: G1 (whole file), G2 (first half), G3 (two
   "premise" tests), G4 (one test), G6 (one test).
 - **R3 Your catalog is never opened by a test**: T1 and T2 run, they do not
-  read the source. The four real builds of H4 read your catalog, read-only.
-- **R4 Something else you would meet**: H1 (a crash), E15 (checks (a), (b) and
-  (b2)), C1 (every curve type has an analysis and a view; no folder is skipped
+  read the source. The four real builds of H4 read your catalog, read-only,
+  and only when asked for (see Running it).
+- **R4 Something else you would meet**: H1 (a crash), E15 (checks (a) and
+  (b)), C1 (every curve type has an analysis and a view; no folder is skipped
   for its name), C13 (every curve type can be selected), B13 (a cluster label
   is never stored), B15 (checks (a), (f) and (h)), B11 (no log scale is
   offered), B4 (no fit parameter is held fixed), D12 (arrow steps never
   grow), A20 (the sample rate is stored unrounded), E16 (no markup on plot
   lines), E19 (every data trace can switch), E21 (hover text of the segment
-  selector and of the decomposition controls), E18 (most of the file), F1
+  selector and of the decomposition controls), E18 (check (d)), F1
   (the band's columns in (f)).
 
 ## Known

@@ -32,8 +32,9 @@ What is checked:
     files, nothing is left in the analysis queue, and today's code upgrades
     the two older versions' catalogs with every bound kept.
 
-The four real builds read the live catalog and /afm_data, and skip without
-them; everything else runs anywhere.
+The four real builds read the live catalog, read-only, and the curves under
+/afm_data. They run only when asked for, with `python -m pytest -m real_data`,
+and skip where either is missing; everything else runs in every run, anywhere.
 """
 import csv
 import json
@@ -53,8 +54,15 @@ import build_catalog as bc                                   # noqa: E402
 
 LIVE = bc.DEFAULT_LIVE
 HAVE_DATA = os.path.exists(LIVE) and os.path.isdir("/afm_data")
-needs_data = pytest.mark.skipif(
-    not HAVE_DATA, reason="needs the live catalog and /afm_data")
+
+
+def real_data(test):
+    """Leave the test out of an ordinary run (pyproject.toml deselects the
+    real_data mark), and skip it where the live catalog or /afm_data is
+    missing."""
+    test = pytest.mark.skipif(
+        not HAVE_DATA, reason="needs the live catalog and /afm_data")(test)
+    return pytest.mark.real_data(test)
 
 
 # ── Which entry point each era is asked for ───────────────────────────────────
@@ -348,7 +356,7 @@ def _bounded_and_ticked(path, default_owner):
     return out
 
 
-@needs_data
+@real_data
 def test_build_with_current_code(tmp_path):
     report = _built("main", str(tmp_path))
     assert report["entry_point"] == "analyse_file"
@@ -357,7 +365,7 @@ def test_build_with_current_code(tmp_path):
     assert report["profiles"]["ticked"] == {}
 
 
-@needs_data
+@real_data
 def test_build_with_the_checked_out_code(tmp_path):
     """No version: this checkout's own code builds it, and the checkout stays."""
     curves, _rows = _short_list(str(tmp_path))
@@ -371,7 +379,7 @@ def test_build_with_the_checked_out_code(tmp_path):
     assert bc._default_out(None) == os.path.join(bc.OUT_DIR, "test.db")
 
 
-@needs_data
+@real_data
 def test_build_with_v130_code(tmp_path):
     from smfs_catalog import db as today
 
@@ -404,7 +412,7 @@ def test_build_with_v130_code(tmp_path):
     assert _n_bounds(copy) == before
 
 
-@needs_data
+@real_data
 def test_build_with_labograph_baseline_code(tmp_path):
     from smfs_catalog import db as today
 

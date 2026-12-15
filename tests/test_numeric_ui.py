@@ -53,10 +53,8 @@ def _modules():
 def _code_lines(path: Path):
     """Every line of real code, comments and strings stripped.
 
-    Same reason test_style_is_single_source tokenises: this codebase's comments
-    quote the very patterns being banned ("it was setDecimals(6) with the
-    default step"), and a raw grep would flag the explanation of the bug as the
-    bug.
+    This codebase's comments quote the very patterns being banned, and a raw
+    grep would flag the explanation of the bug as the bug.
     """
     src = path.read_text(encoding="utf-8")
     drop = set()
