@@ -249,12 +249,11 @@ def test_widening_the_reach_again_also_stays_silent():
 def test_an_off_list_stored_value_keeps_its_exact_number():
     """_cutoff_index chooses a slider POSITION and nothing else.
 
-    It replaced _snap_cutoff, which returned the nearest listed value and was
-    assigned straight to self._cutoff_hz — so a profile holding 2500 Hz was
-    filtered, plotted and labelled at 2000 while the database and the batch
-    worker used 2500, with nothing on screen saying they disagreed.  That is the
-    displayed-vs-stored defect class this codebase treats as a bug, not a
-    rounding convenience.
+    Snapping the stored value to the nearest listed one and assigning that to
+    self._cutoff_hz would filter, plot and label a profile holding 2500 Hz at
+    2000 while the database and the batch worker use 2500, with nothing on
+    screen saying they disagree.  That is the displayed-vs-stored defect class
+    this codebase treats as a bug, not a rounding convenience.
     """
     p = _Probe(16666.67, cutoff_hz=2500.0)
     assert p._cutoff_hz == 2500.0

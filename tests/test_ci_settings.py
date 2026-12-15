@@ -158,10 +158,10 @@ def _boot_fixture():
     return comps, data, edges, popt, composite_bounds(comps, data), x_fine
 
 
-# How far a recorded bootstrap number may be from today's, as a fraction.  Each
-# draw is a fit that stops a little differently on another computer, and the
-# limits and the band rest on a few draws, so rounding alone moves a recorded
-# number by up to 5.1 %.  Another seed, or an 88 % or 95 % interval instead of
+# How far a bootstrap number computed in the run may be from the recorded one,
+# as a fraction.  Each draw is a fit that stops a little differently on another
+# computer, and the limits and the band rest on a few draws, so rounding alone
+# moves a recorded number by up to 5.1 %.  Another seed, or an 88 % or 95 % interval instead of
 # 90 %, moves several by far more than 10 %; one draw more or fewer is caught
 # by the n_draws check, not by this tolerance.
 BOOTSTRAP_REL_TOL = 0.1

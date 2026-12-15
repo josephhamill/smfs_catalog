@@ -262,10 +262,10 @@ def test_pca_loading_colormap_is_diverging_and_zero_centered():
 # ── (c) the ROI ordering rule ────────────────────────────────────────────────
 
 def test_rightmost_roi_is_always_the_same_colour():
-    """The bug this replaced: hues were assigned by enumerate() order, so the
-    right-most ROI — the tether/final rupture, the one Ultimate points at — was
-    blue on a one-ROI curve and orange on a two-ROI curve.  Colour has to
-    follow the entity, not its rank in a list whose length varies per curve."""
+    """Hues assigned by enumerate() order would make the right-most ROI — the
+    tether/final rupture, the one Ultimate points at — blue on a one-ROI curve
+    and orange on a two-ROI curve.  Colour has to follow the entity, not its
+    rank in a list whose length varies per curve."""
     for n_rois in range(1, 6):
         rightmost = n_rois - 1
         assert style.roi_hue(rightmost, n_rois) == style.SERIES_LINE[0]

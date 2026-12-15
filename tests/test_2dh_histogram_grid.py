@@ -30,7 +30,7 @@ import pytest
 from smfs_catalog import base_2dh_window, event_processor as ep
 
 
-# ── adapter: takes loose values, builds the HistGrid, calls the d2 API ───────
+# ── adapter: takes loose values, builds the HistGrid, calls the grid API ─────
 
 def _grid(spec):
     """spec is the loose (x_bins, f_bins, x_range, f_range) tuple."""
@@ -53,7 +53,7 @@ def _wlc_hist(x, F, l_p, l_c, spec):
     return ep.compute_wlc_histogram(x, F, l_p, l_c, _grid(spec))
 
 
-# ── byte-identical cache keys (recorded from the pre-d2 code) ────────────────
+# ── byte-identical cache keys (recorded literals) ────────────────────────────
 # Ints stay ints and floats stay floats in the strings, so HistGrid must not
 # coerce its fields.
 
@@ -95,17 +95,17 @@ def test_wlc_grid_params_string_is_byte_identical(args, expected):
     assert _wlc_key(*args) == expected
 
 
-def test_phys_worked_example_hist_grid_call_gives_the_old_call_string():
-    """The plan's worked example.  The old keyword call
-    _phys_grid_params(50.0, x_bins=200, f_bins=150, x_range=(-20, 80),
-    f_range=(0, 300)) returned this exact string (recorded before d2)."""
+def test_phys_hist_grid_call_gives_the_recorded_key_string():
+    """A HistGrid of 200 x 150 bins over x (-20, 80) and F (0, 300), at
+    F* = 50 pN with the default alignment and segment, gives exactly the
+    recorded key."""
     new = ep._phys_grid_params(
         50.0, ep.HistGrid(200, 150, (-20, 80), (0, 300)),
         ep.PHYS_ALIGN_DEFAULT, ep.ALIGN_SEG_DEFAULT)
     assert new == PHYS_KEYS[0][1]
 
 
-# ── behaviour pins for the histograms (same arrays as before d2) ─────────────
+# ── behaviour pins for the histograms (arrays checked by hand) ───────────────
 
 def test_physical_histogram_pin_counts_and_dtype():
     H = _phys_hist(np.array([0.0, 1.0, 2.0, 3.0]), np.array([1.0, 1.0, 2.0, 2.0]),
@@ -120,7 +120,7 @@ def test_physical_histogram_pin_none_anchor_drops_the_curve():
 
 
 def test_physical_histogram_pin_zero_lp_anchor_path_is_none():
-    # b7: an l_p == 0 fit gives no F* anchor; that None drops the curve here.
+    # An l_p == 0 fit gives no F* anchor; that None drops the curve here.
     from smfs_catalog.models import ChainFit
     x = np.linspace(1.0, 40.0, 30)
     F = np.linspace(1.0, 30.0, 30)

@@ -22,7 +22,7 @@ What is checked:
     rupture) keep curves without one; F* and l_c need one;
 (f) every exporting window writes the tally into its export;
 (g) a queued file reads fresh only when its stored result was made under
-    today's parameters and today's code, as analysis itself decides;
+    the current parameters and the running code, as analysis itself decides;
 (h) that verdict is computed when asked and never stored, so no stale copy
     can be left behind;
 and the queue's time estimate counts from the playhead in the direction of
@@ -199,13 +199,13 @@ IDS = [_db.get_file_id(p, DB) for p in PATHS]
 _db.enqueue_files(IDS, DB)
 
 PARAMS, CODE = '{"a": 1}', cache_version() or "test-build"
-# file 0: stored under today's signature.  file 1: stored under an older
+# file 0: stored under the current signature.  file 1: stored under another
 # commit.  file 2: never analysed.
 _db.write_analysis_result(IDS[0], "event", 1.0, PARAMS, CODE, DB)
 _db.write_analysis_result(IDS[1], "event", 1.0, PARAMS, "OLDBUILD", DB)
 
 fresh = _db.queue_freshness(PARAMS, CODE, DB)
-check("a verdict under today's params and code reads fresh",
+check("a verdict under the current params and code reads fresh",
       fresh[IDS[0]] == "fresh")
 check("a verdict from another commit reads stale — it WILL be recomputed",
       fresh[IDS[1]] == "stale")
@@ -236,8 +236,8 @@ check("Status is not drilled down from the raw queue column",
       1 not in _dash.DashboardWindow._CATEGORICAL_COLS)
 
 # ── The ETA arithmetic ───────────────────────────────────────────────────────
-# A whole DashboardWindow is far too heavy to build here, and the bug was
-# never in the widgets — it was in which files get counted and at what price.
+# A whole DashboardWindow is far too heavy to build here, and what can go
+# wrong is not in the widgets but in which files get counted and at what price.
 # So bind the real methods to a stand-in holding only the state they read: if
 # the arithmetic regresses, this fails, and it fails on numbers rather than on
 # the presence of a string.
@@ -288,7 +288,7 @@ check(f"the ETA prices the work, not the visits ({eta})",
 check("a mostly-cached queue is not priced at the analysis rate",
       "4.0s" in eta or "4s" in eta or "4.01s" in eta)
 
-# The old formula's failure mode, stated as a number: blending the two costs
+# The failure mode of one blended cost, stated as a number: blending the two costs
 # into one mean would price these 3 files at 3 × 1.005 s ≈ 3.0 s, and a queue
 # that is 90% cached at wildly more.  Prove the split is doing real work.
 stub._freshness = {fid: "fresh" for fid in stub._queue_row_ids}

@@ -60,7 +60,7 @@ def values():
 
 # ── Histogram (a) null test ─────────────────────────────────────────────────────
 
-def test_no_explicit_range_is_exactly_the_old_behaviour(values):
+def test_no_explicit_range_is_exactly_np_histogram(values):
     """user_bins with no range must equal np.histogram(values, bins=n)."""
     for n in (5, 20, 137):
         bins = hb.user_bins(values, n)

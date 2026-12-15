@@ -66,7 +66,7 @@ SNAPSHOT_PATH = Path(__file__).parent / "snapshots" / "recorded_curve_results.js
 ALGORITHMS = ("low_pass_max", "drawdown_walk_back", "muggeo_segmented")
 VARIANTS = ("one_rupture", "two_rupture", "flat", "noisy_two_rupture",
             "two_outer_events")
-ORIGINAL_CASES = 12     # the first four variants x 3 algorithms; their catalog rows keep their numbers
+FIRST_CASES = 12        # the first four variants x 3 algorithms; their catalog rows keep their numbers
 SELECTS = ("ultimate", "penultimate")
 BAD_SELECT = "bogus"
 MISSING_PATH = "/data/session/not_in_catalog.ibw"
@@ -364,13 +364,14 @@ def _summary_outputs(db_path: str, paths: list[str], labels: dict) -> dict:
 def _row_layout(n_cases: int) -> tuple[list[int], list[int]]:
     """Catalog row of each case's compute call and of its analyse_curve cache call.
 
-    Rows 0-11 compute and 12-23 analyse for the original cases; any later case
-    goes after them, so the original rows keep their numbers and their summary.
+    Rows 0-11 compute and 12-23 analyse for the first twelve cases; any further
+    case goes after them, so those rows keep their numbers and their summary
+    whatever cases follow.
     """
-    old, extra = min(n_cases, ORIGINAL_CASES), max(0, n_cases - ORIGINAL_CASES)
-    compute = list(range(old)) + list(range(2 * old, 2 * old + extra))
-    analyse = (list(range(old, 2 * old))
-               + list(range(2 * old + extra, 2 * old + 2 * extra)))
+    first, extra = min(n_cases, FIRST_CASES), max(0, n_cases - FIRST_CASES)
+    compute = list(range(first)) + list(range(2 * first, 2 * first + extra))
+    analyse = (list(range(first, 2 * first))
+               + list(range(2 * first + extra, 2 * first + 2 * extra)))
     return compute, analyse
 
 

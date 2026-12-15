@@ -50,33 +50,33 @@ import checkstyle                                          # noqa: E402
 check = checkstyle.CheckRunner()
 
 
-KNOWN = {"anastasiia": "Anastasiia", "anthony": "Anthony"}
+KNOWN = {"annabelle": "Annabelle", "bob": "Bob"}
 ROOT = "/data/afm"
 
 
 # ── (a) exact match ──────────────────────────────────────────────────────────
 check("(a) exact folder name resolves to that experimentalist",
       _scanner.experimentalist_from_path(
-          "/data/afm/Anastasiia/260319", ROOT, KNOWN) == "Anastasiia")
+          "/data/afm/Annabelle/260319", ROOT, KNOWN) == "Annabelle")
 
 # ── (b) case / whitespace fold to the CANONICAL spelling ─────────────────────
-for folder in ("anastasiia", "ANASTASIIA", "AnAsTaSiIa", "  Anastasiia  "):
-    check(f"(b) {folder!r} folds to the existing 'Anastasiia', not a new person",
+for folder in ("annabelle", "ANNABELLE", "AnNaBeLlE", "  Annabelle  "):
+    check(f"(b) {folder!r} folds to the existing 'Annabelle', not a new person",
           _scanner.experimentalist_from_path(
-              f"/data/afm/{folder}/260319", ROOT, KNOWN) == "Anastasiia")
+              f"/data/afm/{folder}/260319", ROOT, KNOWN) == "Annabelle")
 
 # ── (c) anything matching nobody is NOT written ──────────────────────────────
 # A misspelling, a mis-aimed root and a real new person are indistinguishable
 # here on purpose — all three are a human's call.
 check("(c) a misspelling mints nothing",
       _scanner.experimentalist_from_path(
-          "/data/afm/Anastasia/260319", ROOT, KNOWN) is None)
+          "/data/afm/Anabelle/260319", ROOT, KNOWN) is None)
 check("(c) root aimed too SHALLOW does not turn 'afm' into a person",
       _scanner.experimentalist_from_path(
-          "/data/afm/Anastasiia/260319", "/data", KNOWN) is None)
+          "/data/afm/Annabelle/260319", "/data", KNOWN) is None)
 check("(c) root aimed too DEEP does not turn a date folder into a person",
       _scanner.experimentalist_from_path(
-          "/data/afm/Anastasiia/260319/x", "/data/afm/Anastasiia", KNOWN) is None)
+          "/data/afm/Annabelle/260319/x", "/data/afm/Annabelle", KNOWN) is None)
 check("(c) a genuinely new person is left for the human",
       _scanner.experimentalist_from_path(
           "/data/afm/Newperson/260319", ROOT, KNOWN) is None)
@@ -104,9 +104,9 @@ def make_leaf(*parts, n=2):
     return d
 
 
-make_leaf("Celia", "260319")
-make_leaf("celia", "260320")            # same person, lowercase folder
-make_leaf("Celiaa", "260321")           # typo -> nobody
+make_leaf("Nora", "260319")
+make_leaf("nora", "260320")             # same person, lowercase folder
+make_leaf("Noraa", "260321")            # typo -> nobody
 make_leaf("260322", "session1")         # a DATE where a person should be
                                         # (what a mis-aimed root looks like)
 make_leaf("seed", n=1)                  # directly under root: no depth-1 person
@@ -116,17 +116,17 @@ make_leaf("seed", n=1)                  # directly under root: no depth-1 person
 # Seed ONE known person the way a real catalog already would have them.
 _scanner.scan_tree(TREE, DB, infer_experimentalist=False)
 seed_paths = [r["path"] for r in _db.list_files(db_path=DB) if "seed" in r["path"]]
-_db.set_file_descriptors_bulk(seed_paths, {"experimentalist": "Celia"}, DB)
+_db.set_file_descriptors_bulk(seed_paths, {"experimentalist": "Nora"}, DB)
 
 check("known_experimentalists now sees the seeded person",
-      _scanner.known_experimentalists(DB) == {"celia": "Celia"})
+      _scanner.known_experimentalists(DB) == {"nora": "Nora"})
 
 summary = _scanner.scan_tree(TREE, DB, infer_experimentalist=True, force_rescan=True)
 
 check("(e) summary lists only the experimentalist actually assigned",
-      summary["experimentalists"] == ["Celia"])
+      summary["experimentalists"] == ["Nora"])
 check("(e) summary reports the folder names it refused to invent",
-      summary["unmatched_experimentalists"] == ["260322", "Celiaa"])
+      summary["unmatched_experimentalists"] == ["260322", "Noraa"])
 
 
 def owners_under(folder):
@@ -150,11 +150,11 @@ def owners_in_session(session):
 
 
 check("(e) exact-match folder was assigned",
-      owners_under("Celia") == {"Celia"})
+      owners_under("Nora") == {"Nora"})
 check("(e) lowercase folder was assigned the CANONICAL spelling",
-      owners_in_session("260320") == {"Celia"})
+      owners_in_session("260320") == {"Nora"})
 check("(d) a typo folder leaves experimentalist NULL",
-      owners_under("Celiaa") == {None})
+      owners_under("Noraa") == {None})
 check("(d) a date folder leaves experimentalist NULL",
       owners_under("260322") == {None})
 

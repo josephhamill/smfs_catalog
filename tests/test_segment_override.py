@@ -152,9 +152,9 @@ check("(a) no override, penultimate: force_pN is the SECOND-TO-LAST rupture (80)
       summ_pen["force_pN"] == 80.0)
 
 # ── (a2) the reported rupture's own (x, y) ─────────────────────────────────
-# force_pN and both extensions are read off ONE Rupture. A row that paired a
-# force with an extension from a different rupture is the defect these exist
-# to remove, so the check is that they move together, not that each is right
+# force_pN and both extensions are read off ONE Rupture. A row that pairs a
+# force with an extension from a different rupture is the defect these guard
+# against, so the check is that they move together, not that each is right
 # on its own.
 check("(a2) ultimate: x_rupture_nm is ruptures[2].extension_nm (30)",
       summ["x_rupture_nm"] == 30.0)

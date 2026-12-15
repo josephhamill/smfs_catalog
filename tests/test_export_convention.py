@@ -249,7 +249,7 @@ with conn:
     conn.execute(
         "INSERT INTO files (path, filename, experimentalist, "
         "                   first_seen, last_seen) "
-        "VALUES ('/data/z.ibw', 'z.ibw', 'Dylan', '2026-08-03', '2026-08-03')")
+        "VALUES ('/data/z.ibw', 'z.ibw', 'Dana', '2026-08-03', '2026-08-03')")
 conn.close()
 check("(g) the chosen folder survives the catalog gaining a new owner",
       str(_export.resolve_export_dir(DB2)) == chosen,
@@ -259,12 +259,12 @@ _export.set_export_dir_override(None, DB2)
 check("(g) clearing it falls back to the database's own directory",
       _export.resolve_export_dir(DB2) == Path(DB2).resolve().parent)
 
-# Clearing must stay cleared: an explicit empty value means retired profile
-# data cannot become active again on the next launch.
+# Clearing must stay cleared: an explicit empty value means an export folder
+# stored in a person's profile cannot become active on the next launch.
 _db.merge_experimentalist_profile(
-    "Dylan", {"export_dir_override": "/somewhere/retired"}, DB2)
+    "Dana", {"export_dir_override": "/somewhere/retired"}, DB2)
 _db.initialise(DB2)
-check("(g) an explicit 'no folder' ignores retired profile data",
+check("(g) an explicit 'no folder' ignores a folder stored in a profile",
       _export.resolve_export_dir(DB2) == Path(DB2).resolve().parent,
       str(_export.resolve_export_dir(DB2)))
 

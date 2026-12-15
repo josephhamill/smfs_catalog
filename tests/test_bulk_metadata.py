@@ -71,7 +71,7 @@ def _row(path: str) -> dict:
 
 # ── (a)/(b): bulk-write only touches in-scope paths, only touches given keys ─
 n = _db.set_file_descriptors_bulk(
-    [IN_SCOPE_A, IN_SCOPE_B], {"analyte": "titin", "experimentalist": "anastasiia"}, DB)
+    [IN_SCOPE_A, IN_SCOPE_B], {"analyte": "titin", "experimentalist": "amy"}, DB)
 check("(d) set_file_descriptors_bulk returns the number of rows matched (2)", n == 2)
 
 a = _row(IN_SCOPE_A)
@@ -123,14 +123,14 @@ check("(d) chunked bulk-write over 1000 paths (>800 chunk size) matches all 1000
       n_many == 1000)
 
 # ── (e): experimentalist is file-level — two files, same directory, different owners ─
-_db.set_file_descriptors_bulk([IN_SCOPE_A], {"experimentalist": "anastasiia"}, DB)
-_db.set_file_descriptors_bulk([IN_SCOPE_B], {"experimentalist": "anthony"}, DB)
+_db.set_file_descriptors_bulk([IN_SCOPE_A], {"experimentalist": "amy"}, DB)
+_db.set_file_descriptors_bulk([IN_SCOPE_B], {"experimentalist": "bob"}, DB)
 
 owners = _db.get_experimentalists_for_files([IN_SCOPE_A, IN_SCOPE_B], DB)
-check("(e) file A's owner resolves to anastasiia despite sharing a directory with file B",
-      owners[_db.normalize_path(IN_SCOPE_A)] == "anastasiia")
-check("(e) file B's owner resolves to anthony despite sharing a directory with file A",
-      owners[_db.normalize_path(IN_SCOPE_B)] == "anthony")
+check("(e) file A's owner resolves to amy despite sharing a directory with file B",
+      owners[_db.normalize_path(IN_SCOPE_A)] == "amy")
+check("(e) file B's owner resolves to bob despite sharing a directory with file A",
+      owners[_db.normalize_path(IN_SCOPE_B)] == "bob")
 
 common = _db.resolve_common_experimentalist([IN_SCOPE_A, IN_SCOPE_B], DB)
 check("(e) resolve_common_experimentalist returns None for a genuinely mixed-owner cohort",

@@ -12,8 +12,8 @@ What is checked:
 (d) A parameter set never changes in place, and changing any parameter gives
     a new revision, so the app can tell that the set has changed.
 (e) Two tests read the app's source code instead of running it:
-    test_retired_parameter_access_paths_cannot_return checks that the retired
-    ways of reading a parameter appear nowhere in the app, and
+    test_no_other_parameter_access_path_exists checks that other named ways
+    of reading a parameter appear nowhere in the app, and
     test_numerical_core_does_not_load_parameters_from_storage checks that the
     filtering, detection and fitting code never reads parameters from the
     catalog itself.  They guard the rule that no parameter is hidden: a
@@ -77,16 +77,16 @@ def test_snapshot_is_immutable_and_revision_changes_with_any_field():
         assert getattr(params, item.name) == old
 
 
-def test_retired_parameter_access_paths_cannot_return():
+def test_no_other_parameter_access_path_exists():
     root = Path(__file__).resolve().parent.parent / "smfs_catalog"
-    retired = ("load_param_set", "get_param(", "set_param(", "read_event_params", "_pipeline_params")
+    other_paths = ("load_param_set", "get_param(", "set_param(", "read_event_params", "_pipeline_params")
     offenders = []
     for path in root.glob("*.py"):
         text = path.read_text(encoding="utf-8")
-        for token in retired:
+        for token in other_paths:
             if token in text:
                 offenders.append(f"{path.name}: {token}")
-    assert not offenders, "retired parameter path returned: " + ", ".join(offenders)
+    assert not offenders, "another parameter access path exists: " + ", ".join(offenders)
 
 
 def test_numerical_core_does_not_load_parameters_from_storage():

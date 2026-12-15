@@ -88,11 +88,11 @@ def test_non_si_units_are_absent_on_purpose():
 def test_typeset_constants_never_label_a_line_or_text_item():
     """An InfiniteLine label is rendered by setPlainText, not setHtml.
 
-    The normalized 2DH's singularity line showed the literal characters
-    '<i>x&#771;</i> = 1 (<i>l</i><sub>c</sub>)' on screen for months, on a plot
-    this app exists to produce for publication.  style.py's typeset constants
-    are correct for axis labels and titles and wrong here; the plain twins
-    beside them are for this.
+    Given a typeset constant, the normalized 2DH's singularity line would show
+    the literal characters '<i>x&#771;</i> = 1 (<i>l</i><sub>c</sub>)' on
+    screen, on a plot this app exists to produce for publication.  style.py's
+    typeset constants are correct for axis labels and titles and wrong here;
+    the plain twins beside them are for this.
     """
     typeset = {"L_P", "L_C", "F_STAR", "X_STAR", "X_TILDE",
                "DELTA_X", "DELTA_F", "FORCE", "EXTENSION"}
@@ -139,9 +139,9 @@ def test_plain_twins_carry_no_markup():
 def test_declared_factors_render_correctly(unit, value, expect):
     """What the user sees, computed by pyqtgraph's own siScale.
 
-    This is the claim that was false before — not "the table says nm is 1e-9"
-    but "a curve 1800 nm long is labelled in something a reader recognises".
-    Asserting the table against itself would pass on the broken code too.
+    This is the claim that matters — not "the table says nm is 1e-9" but "a
+    curve 1800 nm long is labelled in something a reader recognises".
+    Asserting the table against itself would pass on broken code too.
     """
     import pyqtgraph.functions as fn
 
@@ -159,9 +159,9 @@ def test_declared_factors_render_correctly(unit, value, expect):
 
 # ── (e) The rendering, on a real axis ─────────────────────────────────────────
 # The tests above check the arrangement and the arithmetic.  These two build an
-# actual pyqtgraph axis and read what it would draw, because the one defect this
-# pass introduced (and fixed) was invisible to both: a stale prefix left behind
-# by pyqtgraph's own enableAutoSIPrefix.
+# actual pyqtgraph axis and read what it would draw, because one defect is
+# invisible to both: a stale prefix left behind by pyqtgraph's own
+# enableAutoSIPrefix.
 
 def _axis_text(unit, lo, hi, *, si=True, relabel_after_range=False):
     """(label as plain text, first few tick strings) for a real axis."""
@@ -190,7 +190,7 @@ def _axis_text(unit, lo, hi, *, si=True, relabel_after_range=False):
 
 
 def test_a_long_pull_is_labelled_in_micrometres():
-    """The reported bug, end to end: -1800 nm must not read "-1.8 knm"."""
+    """End to end: -1800 nm must not read "-1.8 knm"."""
     label, ticks = _axis_text(q.NM, -1800, -1100)
     assert label == "X (µm)", label
     assert any(t.startswith("-1.") for t in ticks), ticks
@@ -204,8 +204,8 @@ def test_a_pinned_axis_relabelled_over_a_live_range_keeps_its_unit():
     updateAutoSIPrefix() never consults the autoSIPrefix flag and
     enableAutoSIPrefix() calls it on the way past, so disabling prefixing at
     that moment SETS one.  set_si_label clears it; without that line this axis
-    reads "X (knm)" with its ticks divided by a thousand, which is the original
-    bug arriving through the fix for it.
+    reads "X (knm)" with its ticks divided by a thousand: the wrong prefix,
+    arriving through the very call that turns prefixing off.
     """
     label, ticks = _axis_text(q.NM, -2000, 2000, si=False,
                               relabel_after_range=True)

@@ -47,7 +47,7 @@ from smfs_catalog.roi_pipeline import event_params_from
 
 
 # Two deliberately disjoint sets, so any mixing is visible in the values.
-ANA = {
+AMY = {
     "baseline_anchor_nm": 40.0, "spectral_cutoff_hz": 2000.0,
     "turnaround_trim_pts": 5000.0, "var_window_ms": 5.0,
     "detection_threshold_appr": 0.0182, "detection_threshold_retr": 0.0181,
@@ -61,7 +61,7 @@ ANA = {
     "walk_back_noise_multiple": 5.0, "muggeo_fit_window_multiplier": 9.0,
     "muggeo_tolerance_idx": 4.0, "muggeo_restarts_idx": 0.0,
 }
-DYL = {
+DANA = {
     "baseline_anchor_nm": 20.0, "spectral_cutoff_hz": 1500.0,
     "turnaround_trim_pts": 1596.0, "var_window_ms": 3.0,
     "detection_threshold_appr": 0.0079, "detection_threshold_retr": 0.0075,
@@ -75,28 +75,28 @@ DYL = {
     "walk_back_noise_multiple": 7.0, "muggeo_fit_window_multiplier": 11.0,
     "muggeo_tolerance_idx": 1.0, "muggeo_restarts_idx": 1.0,
 }
-ANA_PATH = _db.normalize_path("/x/ana.ibw")
-DYL_PATH = _db.normalize_path("/x/dyl.ibw")
+AMY_PATH = _db.normalize_path("/x/amy.ibw")
+DANA_PATH = _db.normalize_path("/x/dana.ibw")
 
 
 @pytest.fixture()
 def dbp(tmp_path):
-    """Two experimentalists, one file each, ANASTASIIA at queue position one."""
+    """Two experimentalists, one file each, AMY at queue position one."""
     p = str(tmp_path / "t.db")
     _db.initialise(p)
-    _db.merge_experimentalist_profile("Anastasiia", ANA, p)
-    _db.merge_experimentalist_profile("Dylan", DYL, p)
+    _db.merge_experimentalist_profile("Amy", AMY, p)
+    _db.merge_experimentalist_profile("Dana", DANA, p)
     conn = _db.get_connection(p)
     with conn:
-        for path, who in ((ANA_PATH, "Anastasiia"), (DYL_PATH, "Dylan")):
+        for path, who in ((AMY_PATH, "Amy"), (DANA_PATH, "Dana")):
             conn.execute(
                 "INSERT INTO files (path, filename, experimentalist, curve_type,"
                 " first_seen, last_seen) VALUES (?,?,?,'force_extension','t','t')",
                 (path, os.path.basename(path), who))
     conn.close()
-    _db.enqueue_files([_db.get_file_id(ANA_PATH, p)], p)
-    _db.enqueue_files([_db.get_file_id(DYL_PATH, p)], p)   # bottom of queue
-    assert _db.active_param_owner(p) == "Anastasiia"
+    _db.enqueue_files([_db.get_file_id(AMY_PATH, p)], p)
+    _db.enqueue_files([_db.get_file_id(DANA_PATH, p)], p)   # bottom of queue
+    assert _db.active_param_owner(p) == "Amy"
     return p
 
 
@@ -108,27 +108,27 @@ def _numbers(obj) -> set:
 
 def test_row_one_decides_not_the_last_added(dbp):
     """Adding to the bottom must not move the answer."""
-    assert _db.active_param_owner(dbp) == "Anastasiia"
+    assert _db.active_param_owner(dbp) == "Amy"
     _db.clear_analysis_queue(dbp)
-    _db.enqueue_files([_db.get_file_id(DYL_PATH, dbp)], dbp)
-    assert _db.active_param_owner(dbp) == "Dylan"
+    _db.enqueue_files([_db.get_file_id(DANA_PATH, dbp)], dbp)
+    assert _db.active_param_owner(dbp) == "Dana"
 
 
 def test_analysis_snapshot_is_complete_and_one_owner(dbp):
     got = _db.load_analysis_params(dbp)
     assert set(got) == set(_db.PARAM_DEFAULTS), "must return EVERY parameter"
-    for key, want in ANA.items():
+    for key, want in AMY.items():
         assert got[key] == want, f"{key} did not come from the row-one owner"
-    only_dylans = set(DYL.values()) - set(ANA.values())
-    assert not (only_dylans & set(got.values())), "another profile leaked in"
+    only_danas = set(DANA.values()) - set(AMY.values())
+    assert not (only_danas & set(got.values())), "another profile leaked in"
 
 
 def test_event_projection_is_one_owner(dbp):
     ep = event_params_from(_db.load_analysis_params(dbp))
     assert ep.anchor_nm == 40.0 and ep.trim_pts == 5000
-    assert ep.d1_threshold == ANA["roi_threshold_nm_per_nm"]
+    assert ep.d1_threshold == AMY["roi_threshold_nm_per_nm"]
     assert ep.invols_offset_pts == 400
-    leaked = (set(DYL.values()) - set(ANA.values())) & _numbers(ep)
+    leaked = (set(DANA.values()) - set(AMY.values())) & _numbers(ep)
     assert not leaked, f"values from a second profile leaked in: {leaked}"
 
 
@@ -139,15 +139,15 @@ def test_pipeline_projection_is_one_owner(dbp):
         float(v) for v in json.loads(p.all_params).values()
         if isinstance(v, (int, float)) and not isinstance(v, bool)
     }
-    leaked = (set(DYL.values()) - set(ANA.values())) & nums
+    leaked = (set(DANA.values()) - set(AMY.values())) & nums
     assert not leaked, f"a second profile leaked into the cache key: {leaked}"
 
 
 def test_nothing_asks_a_different_question():
     """There must be exactly one way to decide whose set is in force.
 
-    No module may resolve parameters from the curve on screen — that was the
-    rejected second rule.  db.active_param_owner is the only answer, reached
+    No module may resolve parameters from the curve on screen — that would be
+    a second rule.  db.active_param_owner is the only answer, reached
     through db.load_analysis_params.
     """
     import pathlib

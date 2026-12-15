@@ -139,7 +139,7 @@ def _clause_hits(path, exclude_facet=None, **flt):
     ({"directory": "/data/s1"}, "ab"),                 # /data/s10 is not under /data/s1
     ({"directory": "/data/s2"}, "def"),                # a subfolder is under it
     ({"directories": ["/data/s2/sub"]}, "f"),
-    # today every directory is its own predicate, all of them required
+    # every directory is its own predicate, all of them required
     ({"directory": "/data/s2", "directories": ["/data/s2/sub"]}, "f"),
     ({"curve_type": "indentation"}, "cd"),
     ({"curve_types": ["indentation"]}, "cd"),
@@ -167,7 +167,7 @@ def _clause_hits(path, exclude_facet=None, **flt):
     ({"unique": True}, "acdef"),
     ({"unique": False}, "b"),
 ])
-def test_list_files_selects_the_rows_it_always_did(filled, flt, expected):
+def test_list_files_selects_the_rows_each_filter_names(filled, flt, expected):
     assert _hits(filled, **flt) == expected
 
 

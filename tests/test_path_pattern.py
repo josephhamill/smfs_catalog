@@ -79,7 +79,7 @@ def test_a_span_of_file_numbers_is_written_as_a_list_of_globs():
 
 
 @pytest.mark.parametrize("pattern", ["a_b", "100%run"])
-def test_sql_wildcards_no_longer_stand_for_anything(pattern):
+def test_sql_wildcards_are_ordinary_characters(pattern):
     assert not path_matches("/afm_data/aXb/100_and_run/Image0001.ibw", pattern)
 
 
@@ -91,7 +91,7 @@ def test_a_missing_path_matches_nothing():
 @pytest.mark.parametrize("pattern", ["*?*?*?*?*?*?*?*z", "*a*a*a*a*a*b"])
 def test_a_pathological_pattern_stays_cheap(pattern):
     # One row of a 10**5-row catalog: a millisecond here is minutes there.
-    path = "/afm_data/Alexandre/260129-FC/ForceClamp0001.ibw"
+    path = "/afm_data/Annemarie/260129-FC/ForceClamp0001.ibw"
     start = time.perf_counter()
     path_matches(path, pattern)
     assert time.perf_counter() - start < 0.05

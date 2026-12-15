@@ -52,8 +52,8 @@ tmp = tmpdirs.mkdtemp(prefix="profile_iso_")
 DB = os.path.join(tmp, "test.sqlite")
 _db.initialise(DB)
 
-ALEX_FILE   = _db.normalize_path("/tank/testdata/alexandre/Image0001.ibw")
-ANA_FILE    = _db.normalize_path("/tank/testdata/anastasiia/Image0002.ibw")
+ADAM_FILE   = _db.normalize_path("/tank/testdata/adam/Image0001.ibw")
+AMY_FILE    = _db.normalize_path("/tank/testdata/amy/Image0002.ibw")
 CARLOS_FILE = _db.normalize_path("/tank/testdata/carlos/Image0003.ibw")
 DANA_FILE   = _db.normalize_path("/tank/testdata/dana/Image0004.ibw")
 
@@ -62,7 +62,7 @@ with conn:
     # experimentalist is file-level, and a file's folder is read off
     # its own path — there is no directory registry to seed.
     for path, who in [
-        (ALEX_FILE, "alexandre"), (ANA_FILE, "anastasiia"),
+        (ADAM_FILE, "adam"), (AMY_FILE, "amy"),
         (CARLOS_FILE, "carlos"), (DANA_FILE, "dana"),
     ]:
         conn.execute(
@@ -71,7 +71,7 @@ with conn:
             (path, os.path.basename(path), who))
 conn.close()
 
-# carlos mirrors a real historic DB state: a profile with ONLY 2DH grid keys
+# carlos holds a partial profile, as a real catalog can: ONLY 2DH grid keys
 # (written by the ensemble windows), no analysis knobs at all.
 _db.set_experimentalist_profile(
     "carlos", json.dumps({"phys_x_bins": 256, "phys_f_bins": 256}), DB)
@@ -97,91 +97,91 @@ check = checkstyle.CheckRunner()
 
 
 # owner resolution
-check("owner(alex file) == alexandre",
-      _db.get_experimentalist_for_file(ALEX_FILE, DB) == "alexandre")
-check("owner(ana file) == anastasiia",
-      _db.get_experimentalist_for_file(ANA_FILE, DB) == "anastasiia")
+check("owner(adam file) == adam",
+      _db.get_experimentalist_for_file(ADAM_FILE, DB) == "adam")
+check("owner(amy file) == amy",
+      _db.get_experimentalist_for_file(AMY_FILE, DB) == "amy")
 
 # ── ROI window: knob isolation across owner changes ──────────────────────────
 roi = ROIWindow(DB)                      # dashboard-style: NO experimentalist arg
-use(ALEX_FILE)                           # his file is row one of the queue
+use(ADAM_FILE)                           # his file is row one of the queue
 roi._sync_profile_owner(None)
-check("ROI owner is the queue's row-one owner (alexandre)",
-      roi._experimentalist == "alexandre")
+check("ROI owner is the queue's row-one owner (adam)",
+      roi._experimentalist == "adam")
 
-roi._preview_threshold(0.500)            # Alexandre tunes d1 threshold —
+roi._preview_threshold(0.500)            # Adam tunes d1 threshold —
 roi._commit_threshold()                  # preview+commit: matches a spinbox
                                           # valueChanged tick + editingFinished
-p_alex = _db.get_experimentalist_profile("alexandre", DB)
-check("Alexandre's profile stores his threshold 0.5",
-      p_alex and abs(p_alex["roi_threshold_nm_per_nm"] - 0.5) < 1e-9)
+p_adam = _db.get_experimentalist_profile("adam", DB)
+check("Adam's profile stores his threshold 0.5",
+      p_adam and abs(p_adam["roi_threshold_nm_per_nm"] - 0.5) < 1e-9)
 
-use(ANA_FILE)                            # queue now says Anastasiia
+use(AMY_FILE)                            # queue now says Amy
 roi._sync_profile_owner(None)
-check("ROI owner follows the queue to anastasiia",
-      roi._experimentalist == "anastasiia")
-roi._preview_threshold(0.900); roi._commit_threshold()   # Anastasiia tunes HER threshold
+check("ROI owner follows the queue to amy",
+      roi._experimentalist == "amy")
+roi._preview_threshold(0.900); roi._commit_threshold()   # Amy tunes HER threshold
 roi._preview_window(101);      roi._commit_window()       # and her window size
 
-p_alex = _db.get_experimentalist_profile("alexandre", DB)
-p_ana  = _db.get_experimentalist_profile("anastasiia", DB)
+p_adam = _db.get_experimentalist_profile("adam", DB)
+p_amy  = _db.get_experimentalist_profile("amy", DB)
 check("changing hers does NOT change his (threshold still 0.5)",
-      abs(p_alex["roi_threshold_nm_per_nm"] - 0.5) < 1e-9)
+      abs(p_adam["roi_threshold_nm_per_nm"] - 0.5) < 1e-9)
 check("her profile has her threshold 0.9",
-      abs(p_ana["roi_threshold_nm_per_nm"] - 0.9) < 1e-9)
+      abs(p_amy["roi_threshold_nm_per_nm"] - 0.9) < 1e-9)
 check("her profile has her window 101",
-      abs(p_ana["roi_window_pts"] - 101) < 1e-9)
+      abs(p_amy["roi_window_pts"] - 101) < 1e-9)
 
-use(ALEX_FILE); roi._sync_profile_owner(None)     # queue back to Alexandre
+use(ADAM_FILE); roi._sync_profile_owner(None)     # queue back to Adam
 check("widgets restored to HIS threshold 0.5",
       abs(roi._spin_threshold.value() - 0.5) < 1e-9)
-# The parameter set lives in the owner's profile and NOWHERE else. It used to
-# be mirrored into the catalog-wide `settings` table on every profile load,
-# which made that table mean "whoever was displayed last" and let one
-# experimentalist's numbers be applied to everybody's curves. That mirror is
-# gone, so `settings` must NOT carry this key at all.
+# The parameter set lives in the owner's profile and NOWHERE else. A copy in
+# the catalog-wide `settings` table, written on every profile load, would make
+# that table mean "whoever was displayed last" and let one experimentalist's
+# numbers be applied to everybody's curves, so `settings` must NOT carry this
+# key at all.
 check("parameter is NOT mirrored into the catalog-wide settings table",
       _db.get_setting("roi_threshold_nm_per_nm", -999.0, DB) == -999.0)
 check("HIS value is still readable from his own profile",
-      abs(_db.get_experimentalist_profile("alexandre", DB)["roi_threshold_nm_per_nm"] - 0.5) < 1e-9)
+      abs(_db.get_experimentalist_profile("adam", DB)["roi_threshold_nm_per_nm"] - 0.5) < 1e-9)
 
-use(ANA_FILE); roi._sync_profile_owner(None)      # and back to hers
+use(AMY_FILE); roi._sync_profile_owner(None)      # and back to hers
 check("widgets switch back to HER threshold 0.9",
       abs(roi._spin_threshold.value() - 0.9) < 1e-9)
 check("her window spinbox restored to 101", roi._spin_window.value() == 101)
 
-# save-on-open clobber is gone: reopening a window must not rewrite profiles
-before = json.dumps(_db.get_experimentalist_profile("alexandre", DB), sort_keys=True)
+# no save-on-open clobber: reopening a window must not rewrite profiles
+before = json.dumps(_db.get_experimentalist_profile("adam", DB), sort_keys=True)
 roi2 = ROIWindow(DB)
-after = json.dumps(_db.get_experimentalist_profile("alexandre", DB), sort_keys=True)
-check("opening a new ROI window does not rewrite Alexandre's profile", before == after)
+after = json.dumps(_db.get_experimentalist_profile("adam", DB), sort_keys=True)
+check("opening a new ROI window does not rewrite Adam's profile", before == after)
 
 # ── Decomposition window: same contract ──────────────────────────────────────
 dec = DecompositionWindow(DB)
-use(ALEX_FILE); dec._sync_profile_owner(None)
-dec._on_cutoff_slider(2)                 # Alexandre picks a cutoff
-alex_cutoff = dec._cutoff_hz
-use(ANA_FILE); dec._sync_profile_owner(None)
-dec._on_cutoff_slider(5)                 # Anastasiia picks a different one
-p_alex = _db.get_experimentalist_profile("alexandre", DB)
+use(ADAM_FILE); dec._sync_profile_owner(None)
+dec._on_cutoff_slider(2)                 # Adam picks a cutoff
+adam_cutoff = dec._cutoff_hz
+use(AMY_FILE); dec._sync_profile_owner(None)
+dec._on_cutoff_slider(5)                 # Amy picks a different one
+p_adam = _db.get_experimentalist_profile("adam", DB)
 check("decomp: his cutoff survives her change",
-      abs(p_alex["spectral_cutoff_hz"] - alex_cutoff) < 1e-9)
-use(ALEX_FILE); dec._sync_profile_owner(None)
+      abs(p_adam["spectral_cutoff_hz"] - adam_cutoff) < 1e-9)
+use(ADAM_FILE); dec._sync_profile_owner(None)
 check("decomp: slider restored to HIS cutoff when the queue says him",
-      abs(dec._cutoff_hz - alex_cutoff) < 1e-9)
+      abs(dec._cutoff_hz - adam_cutoff) < 1e-9)
 check("decomp: parameter is NOT mirrored into the settings table",
       _db.get_setting("spectral_cutoff_hz", -999.0, DB) == -999.0)
 
-# ── Partial profile (live-DB Alexandre case): backfill without clobber ──────
+# ── Partial profile: backfill without clobber ───────────────────────────────
 use(CARLOS_FILE); roi._sync_profile_owner(None)
 p_carlos = _db.get_experimentalist_profile("carlos", DB)
 check("partial profile: 2DH keys preserved after ROI sync",
       p_carlos["phys_x_bins"] == 256 and p_carlos["phys_f_bins"] == 256)
 check("partial profile: ROI knobs backfilled on first sighting",
       "roi_threshold_nm_per_nm" in p_carlos and "roi_window_pts" in p_carlos)
-p_ana = _db.get_experimentalist_profile("anastasiia", DB)
+p_amy = _db.get_experimentalist_profile("amy", DB)
 check("backfilling carlos did not touch her profile",
-      abs(p_ana["roi_threshold_nm_per_nm"] - 0.9) < 1e-9)
+      abs(p_amy["roi_threshold_nm_per_nm"] - 0.9) < 1e-9)
 
 # ── Queue-level: ONE parameter set in force, decided by the QUEUE ────────────
 # The set does not follow the curve on screen, and the worker does not swap it
@@ -189,14 +189,14 @@ check("backfilling carlos did not touch her profile",
 # itself (db.active_param_owner) so it cannot go stale, and adding anyone new
 # re-decides it.
 _db.clear_analysis_queue(DB)
-_db.enqueue_files([_db.get_file_id(ANA_FILE, DB)], DB)
-check("queue owner is anastasiia", _db.active_param_owner(DB) == "anastasiia")
+_db.enqueue_files([_db.get_file_id(AMY_FILE, DB)], DB)
+check("queue owner is amy", _db.active_param_owner(DB) == "amy")
 check("params in force are HERS (0.9)",
       abs(_db.load_analysis_params(DB).roi_threshold_nm_per_nm - 0.9) < 1e-9)
 
-_db.enqueue_files([_db.get_file_id(ALEX_FILE, DB)], DB)   # add to the BOTTOM
+_db.enqueue_files([_db.get_file_id(ADAM_FILE, DB)], DB)   # add to the BOTTOM
 check("adding a file to the bottom does NOT re-decide the owner",
-      _db.active_param_owner(DB) == "anastasiia")
+      _db.active_param_owner(DB) == "amy")
 check("params in force are still HERS (0.9)",
       abs(_db.load_analysis_params(DB).roi_threshold_nm_per_nm - 0.9) < 1e-9)
 
@@ -206,7 +206,7 @@ check("empty queue answers Default - never nothing",
 
 # ── Never-before-seen owner: must seed from __default__, not the previous
 #    owner's leftovers ─────────────────────────────────────────────────────
-use(ALEX_FILE); roi._sync_profile_owner(None)     # a REAL profile first,
+use(ADAM_FILE); roi._sync_profile_owner(None)     # a REAL profile first,
                                           # so dana's sync has something wrong
                                           # to inherit if the fallback is broken
 check("setup: widgets show his 0.5 before dana's first sighting",
@@ -222,21 +222,21 @@ p_dana = _db.get_experimentalist_profile("dana", DB)
 check("dana: her newly-created profile row was seeded from __default__",
       p_dana is not None and abs(p_dana["roi_threshold_nm_per_nm"] - 0.123) < 1e-9)
 
-p_alex = _db.get_experimentalist_profile("alexandre", DB)
-check("dana's seeding did not touch Alexandre's profile",
-      abs(p_alex["roi_threshold_nm_per_nm"] - 0.5) < 1e-9)
+p_adam = _db.get_experimentalist_profile("adam", DB)
+check("dana's seeding did not touch Adam's profile",
+      abs(p_adam["roi_threshold_nm_per_nm"] - 0.5) < 1e-9)
 
 # same at the pipeline level: a queue of dana's files must never serve
-# alexandre's numbers, no matter who was analysed or displayed before her.
+# adam's numbers, no matter who was analysed or displayed before her.
 _db.clear_analysis_queue(DB)
-_db.enqueue_files([_db.get_file_id(ALEX_FILE, DB)], DB)
+_db.enqueue_files([_db.get_file_id(ADAM_FILE, DB)], DB)
 _db.enqueue_files([_db.get_file_id(DANA_FILE, DB)], DB)
-check("row one decides, not the newest addition (alexandre is row one)",
-      _db.active_param_owner(DB) == "alexandre")
+check("row one decides, not the newest addition (adam is row one)",
+      _db.active_param_owner(DB) == "adam")
 check("params in force are row one's (0.5)",
       abs(_db.load_analysis_params(DB).roi_threshold_nm_per_nm - 0.5) < 1e-9)
 use(DANA_FILE)   # now SHE is row one
-check("dana at row one puts her set in force, not alexandre's",
+check("dana at row one puts her set in force, not adam's",
       abs(_db.load_analysis_params(DB).roi_threshold_nm_per_nm - 0.5) > 1e-9)
 
 # ── Lost-update race: two independent partial writes to the SAME profile
@@ -246,9 +246,9 @@ check("dana at row one puts her set in force, not alexandre's",
 #    reading the WHOLE stored blob, editing it in Python, and writing the
 #    WHOLE blob back is a classic TOCTOU: whichever of two racing writers
 #    (a GUI window vs. the analysis worker's QThread, or two open windows)
-#    landed second, based on a now-stale read, silently discarded the
-#    other's just-saved keys. db.merge_experimentalist_profile replaces
-#    that with one atomic SQL statement (json_patch inside INSERT ... ON
+#    lands second, based on a stale read, silently discards the other's
+#    just-saved keys. db.merge_experimentalist_profile writes with one
+#    atomic SQL statement instead (json_patch inside INSERT ... ON
 #    CONFLICT), so this reproduces the exact shape of the race — two
 #    merges into the same row, neither one re-reading the other's write in
 #    between — and asserts BOTH sets of keys survive.

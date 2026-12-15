@@ -77,9 +77,8 @@ def _cohort(db_path: str, tmp_path: Path, n: int = 12) -> list[str]:
 def test_dragging_an_interval_sets_the_criterion(tmp_path):
     """No Apply step: letting go of the handle is the write.
 
-    This is the whole of #7. A bound that needed a second confirmation is a
-    bound that can be left un-applied, which is the state that made the old
-    window lie about what was gating.
+    A bound that needs a second confirmation is a bound that can be left
+    un-applied, and then the window misstates what is gating.
     """
     db_path = str(tmp_path / "c.db")
     db.initialise(db_path)
@@ -203,13 +202,13 @@ def test_in_force_variables_come_first(tmp_path):
 
 
 def test_committing_a_bound_does_not_tear_down_the_card_that_set_it(tmp_path):
-    """The crash this guards was a segfault, not an exception.
+    """The crash this guards against is a segfault, not an exception.
 
     Releasing a handle commits, which emits criteria_changed, which the
     dashboard answers by fanning out over its children — and that fan-out
-    calls set_event_paths on this window. Rebuilding there destroyed the
-    PlotWidget whose mouse-release was still on the stack, and pyqtgraph's
-    GraphicsScene then received an event for an object C++ had already freed:
+    calls set_event_paths on this window. Rebuilding there would destroy the
+    PlotWidget whose mouse-release is still on the stack, and pyqtgraph's
+    GraphicsScene would then receive an event for an object C++ has freed:
 
         GraphicsScene.mouseReleaseEvent
         RuntimeError: wrapped C/C++ object of type GraphicsScene has been
@@ -217,7 +216,7 @@ def test_committing_a_bound_does_not_tear_down_the_card_that_set_it(tmp_path):
         Fatal Python error: Segmentation fault
 
     So the same cohort must never rebuild. Identity is the assertion, because
-    "the widget still exists" is precisely what was untrue.
+    "the widget still exists" is precisely what a rebuild makes untrue.
     """
     db_path = str(tmp_path / "c.db")
     db.initialise(db_path)
@@ -261,9 +260,9 @@ def test_a_changed_cohort_does_rebuild(tmp_path):
 def test_dragging_an_unbounded_card_starts_a_criterion(tmp_path):
     """A card you cannot grab gives you no way to begin.
 
-    The interval on a variable with no bounds used to be hidden, so the only
-    route into a new criterion was to find the end ticks first — the
-    two-step this window exists to remove.
+    If the interval on a variable with no bounds were hidden, the only route
+    into a new criterion would be to find the end ticks first — the two-step
+    this window exists to remove.
     """
     db_path = str(tmp_path / "c.db")
     db.initialise(db_path)
@@ -289,10 +288,11 @@ def test_dragging_an_unbounded_card_starts_a_criterion(tmp_path):
 def test_a_newly_bounded_card_moves_into_the_in_force_section(tmp_path):
     """A criterion doing the cutting must appear among the ones that cut.
 
-    The segfault fix stopped rebuilding on commit, and re-sectioning was
-    collateral damage: a card could be the single biggest influence on the
-    hit set while still sitting under "Available". Cards are moved rather
-    than rebuilt, so the fix holds and the section is still true.
+    A commit does not rebuild the cards (see the segfault test above), so
+    re-sectioning cannot ride on a rebuild: without it a card could be the
+    single biggest influence on the hit set while still sitting under
+    "Available". Cards are moved rather than rebuilt, so the window neither
+    crashes nor shows a card in the wrong section.
     """
     from PyQt6.QtWidgets import QApplication
 

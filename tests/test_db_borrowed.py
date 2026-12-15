@@ -135,7 +135,7 @@ def test_commit_false_does_not_commit(catalog):
         conn.close()
 
 
-# --- one real converted site: set_event (worked example in the plan) ---
+# --- one real write through the helper: set_event ---
 
 def _event(catalog, file_id):
     c = db.get_connection(catalog)

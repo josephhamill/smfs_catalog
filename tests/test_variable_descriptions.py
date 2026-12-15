@@ -169,8 +169,8 @@ def test_decomposition_controls_have_hover_text(attr):
     """
     Source-level, like the other GUI guards here: constructing this window
     needs a QApplication, a populated DB and a real curve file.  What is
-    checked is that setToolTip is called on the CONTROL — the bug was five
-    setToolTip calls in this file that were all on status labels.
+    checked is that setToolTip is called on the CONTROL — a setToolTip call
+    on a status label beside it leaves the control itself with no hover text.
     """
     src = (_PKG / "decomposition_window.py").read_text(encoding="utf-8")
     tree = ast.parse(src)

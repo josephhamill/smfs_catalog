@@ -49,7 +49,7 @@ tmp = tmpdirs.mkdtemp(prefix="landmark_ref_")
 DB = os.path.join(tmp, "test.sqlite")
 _db.initialise(DB)
 
-DIR = "/tank/testdata/alexandre"
+DIR = "/tank/testdata/adam"
 
 # A, B: the same true geometry (rupture 5000 nm past snap-off, contact 20 nm
 # before it) recorded 3000 nm apart in stage position - the confound, isolated.
@@ -67,7 +67,7 @@ with _conn:
         _conn.execute(
             "INSERT INTO files (path, filename, first_seen, last_seen,"
             " experimentalist, measured_at, event)"
-            " VALUES (?, ?, datetime('now'), datetime('now'), 'alexandre', ?, 'event')",
+            " VALUES (?, ?, datetime('now'), datetime('now'), 'adam', ?, 'event')",
             (_path, os.path.basename(_path), _date))
 _conn.close()
 
@@ -175,8 +175,8 @@ def test_null_referencing_a_stage_that_never_moved_changes_nothing():
 
 
 def test_a_real_trend_survives_referencing_and_would_not_have_survived_raw():
-    """The correction runs both ways: this is the Dylan case, where the
-    common-mode swamp was hiding a real trend (r = +0.07 raw, +0.75 referenced)."""
+    """The correction runs both ways: a common-mode wander can swamp a real
+    trend in the raw positions, and referencing recovers it."""
     raw = _WANDER + _TRUE
     assert abs(_slope(raw - _WANDER) - 0.05) < 0.01
     assert abs(_slope(raw)) > 20 * 0.05

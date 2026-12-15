@@ -256,7 +256,7 @@ def test_returns_none_rather_than_falling_back_to_the_covariance(monkeypatch):
     assert bootstrap_fit_ci(comps, data, edges, True, popt, bounds,
                             ci=CiSettings(n_draws=50)) is None, (
         "no interval is the honest answer; substituting a different method "
-        "behind the same column heading is the defect this fixes"
+        "behind the same column heading is the defect this guards against"
     )
 
 

@@ -139,8 +139,8 @@ def test_the_display_split_mechanism_still_works():
     """Kept honest even with no users: it is rule 2's enforcement point.
 
     An unexercised mechanism is one nobody can trust when the next quantity
-    needs it, and the alternative — a bare factor in one window — is the bug
-    that produced the manifest above.
+    needs it, and the alternative — a bare factor in one window — is what
+    makes a manifest record the wrong number, as described above.
     """
     split = q.Quantity(q.NM2, 4, display_unit="Å²", display_factor=100.0)
     assert split.shown_unit == "Å²" and split.unit == q.NM2
@@ -301,13 +301,13 @@ def test_decimals_widen_rather_than_round_a_stored_bound():
 def test_a_count_never_widens_past_whole_numbers():
     """The widening rule does not apply to a quantity that has no fractions.
 
-    Widening one is what produced the six-decimal box that let a p5/p95 seed
+    Widening one would give a six-decimal box that lets a p5/p95 seed
     become `seg_n_segments <= 2.590865` — displayed as 3 while rejecting
     every 3-segment curve. A count has no finer precision to widen TO, so the
     box stays whole and the number read is the number stored.
 
-    Nothing fractional is left for the old rule to preserve: the stored
-    bounds were made whole and set_threshold quantizes new ones.
+    Nothing fractional is left to preserve: criteria_migration makes a
+    count's stored bounds whole and set_threshold quantizes new ones.
     """
     assert q.get("seg_n_segments").decimals == 0
     assert q.decimals_for("seg_n_segments", 2.590865) == 0
@@ -346,13 +346,11 @@ def test_unknown_keys_fall_back_instead_of_raising():
 def test_every_drag_handler_quantises_before_it_stores():
     """A dragged line hands back a raw mouse position; a spin box shows digits.
 
-    Found after the nm²/Å² version of this had already been fixed:
-    display_roi's three threshold handlers and decomposition's anchor handler
-    still wrote the raw float straight to the database while the spin box beside
-    each of them displayed it rounded to its own decimals.  The two then
-    disagreed, and the next arrow press wrote the DISPLAYED number back over a
-    real analysis parameter — the same trap, reached through a drag instead of
-    a keystroke.
+    A handler that writes the raw float straight to the database while the
+    spin box beside it displays it rounded to its own decimals makes the two
+    disagree, and the next arrow press writes the DISPLAYED number back over a
+    real analysis parameter — the same trap as the nm²/Å² split, reached
+    through a drag instead of a keystroke.
 
     It is also why every profile in the live database holds values like
     `roi_threshold_nm_per_nm = 1.8963198820547147` — nobody typed sixteen
@@ -361,8 +359,8 @@ def test_every_drag_handler_quantises_before_it_stores():
     changing a stored parameter changes `event_map_params_json` and would
     invalidate every cached analysis result in the database.
 
-    The check is that the handler quantises AT ALL — one exempt handler is how
-    the four above stayed broken after the fifth was fixed.
+    The check is that every handler quantises AT ALL — one exempt handler is
+    enough to let a raw float through.
     """
     handler = re.compile(r"def (_on_\w*line_moved)\b")
     bad = []

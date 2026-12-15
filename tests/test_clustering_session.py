@@ -67,7 +67,8 @@ def test_the_module_touches_no_database_and_no_file():
     partition that stops existing the moment the cohort moves. Keeping one
     honest would mean tracking cohort membership, the 2DH settings, the
     analysis params, k, the seed, n_pcs and the code version — more inputs
-    than the gate verdict had, and that was deleted for exactly this reason.
+    than a stored gate verdict would need, and the gate verdict is not stored
+    for exactly this reason.
     """
     import inspect
     src = inspect.getsource(_cl)

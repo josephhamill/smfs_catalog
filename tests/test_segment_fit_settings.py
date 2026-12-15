@@ -32,7 +32,7 @@ import numpy as np
 from smfs_catalog import roi_events
 from smfs_catalog.roi_events import CurveEvents, ROI, Rupture, Segment, fit_segments
 
-# The seven fit fields, with the defaults fit_segments has today.
+# The seven fit fields, with the defaults fit_segments uses.
 FIT_FIELDS = {
     "chain_model": "wlc",
     "rupture_algorithm": "low_pass_max",
@@ -42,7 +42,7 @@ FIT_FIELDS = {
     "muggeo_tolerance": 1e-3,
     "muggeo_restarts": True,
 }
-# Pinned from today's dataclasses.asdict(EventParams) (the event-map cache key).
+# The pinned keys of dataclasses.asdict(EventParams) (the event-map cache key).
 EVENT_PARAMS_KEYS = {
     "analysis_revision", "anchor_nm", "cutoff_hz", "trim_pts", "var_window_ms",
     "thresh_retr", "window_pts", "d1_threshold", "inner_threshold", "post_mask_nm",
@@ -55,7 +55,7 @@ EVENT_PARAMS_KEYS = {
 
 # ── what the fit is given, and its default values ────────────────────────────
 
-def test_fit_settings_have_todays_defaults():
+def test_fit_settings_keep_their_default_values():
     settings = roi_events.FitSettings()
     assert {name: getattr(settings, name) for name in FIT_FIELDS} == FIT_FIELDS
 
@@ -80,7 +80,7 @@ def test_asdict_event_params_keys_are_unchanged():
     assert set(dataclasses.asdict(event_params_from(AnalysisParams()))) == EVENT_PARAMS_KEYS
 
 
-def test_guess_and_ramp_values_are_module_constants_with_todays_values():
+def test_guess_and_ramp_values_are_module_constants_that_keep_their_values():
     # The names are the coder's to choose (any case); the values are not.
     lowered = {n.lower(): v for n, v in vars(roi_events).items()}
     assert lowered.get("guess_l_p") == 2.0
@@ -88,7 +88,7 @@ def test_guess_and_ramp_values_are_module_constants_with_todays_values():
     assert roi_events.RAMP_SLOPE_FORCE_FRAC == 0.5
 
 
-# ── the fewer-than-5-points guard (pins today's behaviour) ───────────────────
+# ── the fewer-than-5-points guard (pinned behaviour) ─────────────────────────
 
 N = 60
 

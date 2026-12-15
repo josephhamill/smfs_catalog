@@ -186,7 +186,7 @@ def test_handler_reports_to_its_widget(module, func, marker, setter):
     ("_refresh_population_children", "reload_paths"),
 ])
 def test_dashboard_child_handlers_name_the_child_window(func, marker):
-    # b7: the title is read into a local before the try (a destroyed child's
+    # The title is read into a local before the try (a destroyed child's
     # windowTitle() would raise inside the handler); the context uses that local.
     fn = _function("dashboard_window", func)
     h = _handler("dashboard_window", func, marker)
@@ -201,7 +201,7 @@ def test_dashboard_child_handlers_name_the_child_window(func, marker):
     assert used & titles, "context must include the child's title"
 
 
-# Fallbacks that must survive ("otherwise carry on as today").
+# The fallback each handler keeps besides reporting, so the window carries on.
 def _returns(h): return any(isinstance(n, ast.Return) for n in ast.walk(h))
 def _clears(h): return bool(_calls(h, "_clear"))
 def _assigns(name):
@@ -232,7 +232,7 @@ FALLBACKS = [
 @pytest.mark.parametrize(
     "module,func,marker,check", FALLBACKS,
     ids=[f"{m}.{f}[{k}]" for m, f, k, _ in FALLBACKS])
-def test_handler_keeps_todays_fallback(module, func, marker, check):
+def test_handler_keeps_its_fallback(module, func, marker, check):
     h = _handler(module, func, marker)
     assert check(h), "the fallback behaviour was dropped"
     assert _calls(h, "report_handled"), "and it must also report"
@@ -240,7 +240,7 @@ def test_handler_keeps_todays_fallback(module, func, marker, check):
 
 # ── display_roi specifics ────────────────────────────────────────────────────
 
-def test_display_roi_update_curve_no_longer_names_load_error():
+def test_display_roi_update_curve_catches_exception_not_only_load_error():
     h = _handler("display_roi", "update_curve", "load_force_curve")
     names = {n.id for n in ast.walk(h.type) if isinstance(n, ast.Name)}
     assert "LoadError" not in names
@@ -337,7 +337,7 @@ def test_sync_profile_owner_failure_shown_in_each_window(monkeypatch):
         assert cls._sync_profile_owner(p, "a.ibw") is None
         assert len(lbl.texts) == 1, mod.__name__
         assert lbl.texts[0].endswith(" failed: OSError: boom"), mod.__name__
-        assert p._owner_synced is False, "previous owner kept, as today"
+        assert p._owner_synced is False, "previous owner kept"
 
 
 def test_experimentalist_lookup_failure_shown_and_returns_none(monkeypatch):

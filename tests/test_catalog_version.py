@@ -20,7 +20,7 @@ What is checked:
     number are refused; every version has its upgrade step; the layout matches
     the one recorded for the version;
 (b) a newer catalog is refused unchanged; a current one opens unchanged; an
-    unnumbered one gets every step and ends in today's layout; a step that
+    unnumbered one gets every step and ends in the current layout; a step that
     fails at its end leaves the catalog as it was;
 (c) the backup is a complete copy in one file that replaces the previous
     backup, reports its progress, and when cancelled keeps the previous backup

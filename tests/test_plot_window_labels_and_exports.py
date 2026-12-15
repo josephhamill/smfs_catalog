@@ -64,7 +64,7 @@ def _overlay(path):
     return None
 
 
-# -- adapters: the only place that knows today's keyword API -------------------
+# -- adapters: the only place that knows the windows' keyword API --------------
 
 def _mean_curve(counts, **kw):
     """kw: title, x_range, f_range, x_label, f_label, x_unit, f_unit, caption,

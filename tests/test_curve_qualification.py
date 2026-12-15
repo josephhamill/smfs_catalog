@@ -45,9 +45,9 @@ Three tests read the app's source instead of running it.
 test_every_modality_has_a_lane and test_every_modality_has_a_view_lane read
 the classifier's source for every curve type it can report, so a new type
 fails them until analysis and the curve viewer know how to handle it.
-test_the_folder_name_rule_is_gone reads the scanner's source, so that no
-folder is left out of the scan because of its name: duplicates are found by
-content.
+test_no_folder_is_left_out_of_a_scan_by_its_name reads the scanner's source,
+so that no folder is left out of the scan because of its name: duplicates are
+found by content.
 """
 
 from __future__ import annotations
@@ -118,8 +118,8 @@ def test_all_nan_channel_is_diagnosed_as_nonfinite_not_as_a_bad_turnaround():
     q = _qualify(w)
     assert q.reason == cl.UNUSABLE_NONFINITE
     assert "piezo" in q.detail and "2,000" in q.detail
-    # The defect is NOT reported as a turnaround problem, which is the whole
-    # regression: same file, same argmax, different (correct) diagnosis.
+    # The defect is NOT reported as a turnaround problem, which is the point
+    # of this test: same file, same argmax, the correct diagnosis.
     assert q.reason != cl.UNUSABLE_NO_TURNAROUND
     # And no turnaround is offered, since none was established.
     assert q.idx_turn is None
@@ -153,7 +153,7 @@ def test_a_constant_channel_is_diagnosed_as_constant_not_as_no_turnaround():
 
 
 def test_no_turnaround_is_reported_when_that_really_is_the_problem():
-    """The pre-existing guard, now meaning what it says: finite, varying, and
+    """The turnaround guard means what it says: finite, varying, and
     genuinely monotonic — an approach with no retract."""
     w = _good_wave()
     w[:, C_ZSNSR] = np.linspace(0.0, 1e-6, len(w))
@@ -162,15 +162,15 @@ def test_no_turnaround_is_reported_when_that_really_is_the_problem():
     assert q.reason == cl.UNUSABLE_NO_TURNAROUND
 
 
-def test_truncated_still_detected_and_no_longer_fooled_by_nan():
+def test_a_zeroed_retract_is_truncated_and_a_nan_one_is_nonfinite():
     turn = _qualify(_good_wave()).idx_turn   # ask, don't assume
 
     w = _good_wave()
     w[turn + 1:, C_DEFL] = 0.0
     assert _qualify(w).reason == cl.UNUSABLE_TRUNCATED
 
-    # `retr.any()` is True for NaN, so before the finiteness check ran first an
-    # all-NaN retract slipped past this test and was analysed.
+    # `retr.any()` is True for NaN, so unless the finiteness check runs first an
+    # all-NaN retract passes this test and is analysed.
     w2 = _good_wave()
     w2[turn + 1:, C_DEFL] = np.nan
     assert _qualify(w2).reason == cl.UNUSABLE_NONFINITE
@@ -410,11 +410,11 @@ def test_scope_sets_aside_rejects_but_can_still_select_them():
     assert kw.unique is False
 
 
-def test_the_folder_name_rule_is_gone():
-    """_EXCLUDE_DIR_SUBSTRINGS = {'selected'} matched NOTHING in the real
-    corpus while the actual duplicated folders are called test_curves,
-    PR Analysis and 1001-2000. A name cannot answer 'is this the same data',
-    and this one failed silently when it did fire."""
+def test_no_folder_is_left_out_of_a_scan_by_its_name():
+    """A folder's name cannot answer 'is this the same data': duplicated
+    folders in the real data go by names such as test_curves, PR Analysis and
+    1001-2000, and a name rule such as _EXCLUDE_DIR_SUBSTRINGS = {'selected'}
+    fails silently when it fires on the wrong folder."""
     from smfs_catalog import scanner
     assert not hasattr(scanner, "_EXCLUDE_DIR_SUBSTRINGS")
     import inspect
@@ -482,22 +482,22 @@ def test_requalify_reports_progress_and_can_be_cancelled(tmp_path):
 
 
 def test_the_queue_exposes_owner_and_bandwidth(tmp_path):
-    """db.list_queue omitting `experimentalist` silently
-    disabled the dashboard's mixed-owner warning (its caller guards on
+    """If db.list_queue omitted `experimentalist`, the dashboard's
+    mixed-owner warning would be silently disabled (its caller guards on
     `"experimentalist" in r.keys()`).  Both columns are read by the gate
     summary; a warning that cannot fire reads as reassurance."""
     db, p = _fresh_db(tmp_path)
     _seed(db, p, "/a/Image0001.ibw", "aaa")
     conn = db.get_connection(p)
     with conn:
-        conn.execute("UPDATE files SET experimentalist='Anthony', "
+        conn.execute("UPDATE files SET experimentalist='Bob', "
                      "force_filter_bw_hz=2000.0")
         fid = conn.execute("SELECT id FROM files").fetchone()["id"]
     conn.close()
     db.enqueue_files([fid], db_path=p)
 
     row = db.list_queue(p)[0]
-    assert row["experimentalist"] == "Anthony"
+    assert row["experimentalist"] == "Bob"
     assert row["force_filter_bw_hz"] == 2000.0
 
 

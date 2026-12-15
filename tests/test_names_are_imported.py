@@ -97,7 +97,7 @@ def test_every_name_read_is_bound_somewhere_in_its_own_file(path: Path):
     )
 
 
-def test_the_guard_would_have_caught_the_bug_it_was_written_for():
+def test_the_guard_flags_a_module_alias_call_with_no_import():
     """A guard nobody validates is just a second thing to be wrong.
 
     Re-create the exact defect — a module-alias call with no import —

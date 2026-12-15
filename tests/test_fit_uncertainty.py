@@ -211,11 +211,11 @@ def test_reported_error_bar_matches_true_scatter_only_after_correction() -> None
     understated_by = true_sd / raw_sd
     corrected_ratio = true_sd / corr_sd
 
-    # The OLD error bar is badly too small — this is the defect, reproduced.
+    # The RAW error bar is badly too small — the defect this guards, reproduced.
     assert understated_by > 2.5, (
         f"raw curve_fit error understated the true scatter by only "
         f"{understated_by:.2f}x; the defect this test guards is not being "
-        "reproduced, so the test proves nothing about the fix."
+        "reproduced, so the test proves nothing about the correction."
     )
     # The CORRECTED one is close to honest.  Not exact: sqrt(tau) is a floor
     # (it corrects correlated noise, not model error), and 80 realisations put
@@ -372,11 +372,11 @@ def test_the_payload_round_trips_the_stored_fit_fields() -> None:
 
 def test_an_older_document_reads_as_a_miss() -> None:
     """
-    The bump is the whole reason old and new documents cannot coexist
-    unlabelled: a v3 document's l_p_err has no sqrt(tau) in it, and a v4's has
-    no left_extension_nm, and there is nothing in the numbers themselves to say
-    so.  Such a document must read as absent and be recomputed, not be silently
-    mixed into a cohort.
+    The version number is the whole reason documents of different versions
+    cannot coexist unlabelled: a v3 document's l_p_err has no sqrt(tau) in it,
+    and a v4's has no left_extension_nm, and there is nothing in the numbers
+    themselves to say so.  Such a document must read as absent and be
+    recomputed, not be silently mixed into a cohort.
     """
     events = CurveEvents(detector="test", rois=[ROI(
         onset_idx=0, return_idx=200, onset_piezo_nm=0.0, return_piezo_nm=200.0,
@@ -519,7 +519,7 @@ def test_every_diagnostic_declares_its_unit_and_precision() -> None:
 
 # ── (h) The ACQUISITION filter — f_s/f_c assumes the data arrives white ──────
 #
-# explains tau with tau ~ f_s/cutoff_hz.  That is only meaningful
+# Section (e) explains tau with tau ~ f_s/cutoff_hz.  That is only meaningful
 # while THIS app's Bessel is the narrowest filter in the chain.  The AFM
 # software applies its own low-pass at capture (files.force_filter_bw_hz), and
 # a cohort can sit at or below the app's own cutoff.  When that happens
@@ -527,11 +527,12 @@ def test_every_diagnostic_declares_its_unit_and_precision() -> None:
 # says so.
 
 def test_verdict_fires_only_when_our_filter_is_not_the_narrower_one() -> None:
-    """The rule, in both directions, plus the equality case that is live now."""
+    """The rule, in both directions, plus the equality case, which real data
+    reaches."""
     # Ours is narrower — the regime f_s/f_c is written for.  Silent.
     assert filter_bandwidth_conflict(1000.0, 8333.3) is False
     assert filter_bandwidth_conflict(1000.0, 2000.0) is False
-    # Ours equals theirs (Anthony's cohort at the catalog's current 2 kHz).
+    # Ours equals theirs (data filtered at 2 kHz on capture, cut off at 2 kHz).
     assert filter_bandwidth_conflict(2000.0, 2000.0) is True
     # Ours is wider — our filter is a no-op.
     assert filter_bandwidth_conflict(5000.0, 2000.0) is True

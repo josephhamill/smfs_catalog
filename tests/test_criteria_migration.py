@@ -9,7 +9,7 @@
 """
 Opening a catalog made by an older version, in which a criterion counted only
 when its bound was set and its box ticked, carries every experimentalist's hit
-criteria over to today's rule, where a bound that is set is the criterion,
+criteria over to the current rule, where a bound that is set is the criterion,
 without moving any curve between hit and non-hit.
 
 The older catalog built here holds five situations, marked (a) to (e) where it

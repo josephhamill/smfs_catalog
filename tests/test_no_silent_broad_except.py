@@ -176,8 +176,8 @@ def _wrap(handler_src: str) -> str:
     return f"def f():\n    try:\n        g()\n{body}\n"
 
 
-def test_the_guard_would_have_caught_the_bug_it_was_written_for():
-    """The original defect: swallow everything, return an empty value."""
+def test_the_guard_flags_a_handler_that_swallows_everything():
+    """The defect it guards against: swallow everything, return an empty value."""
     src = "class W:\n    def freshness(self):\n        try:\n            g()\n" \
           "        except Exception:\n            return {}\n"
     assert silent_broad_handlers(src) == [(5, "W.freshness")]
@@ -204,7 +204,7 @@ def test_flags_silent_handlers(handler):
     "except Exception:\n    raise",
     "except Exception as exc:\n    raise RuntimeError('x') from exc",
     "except BaseException:  # noqa: BLE001  shutdown\n    pass",
-    "except Exception:  # noqa: BLE001  parked: D8 awaiting decision\n    pass",
+    "except Exception:  # noqa: BLE001  parked: awaiting a decision\n    pass",
     "except:  # noqa: BLE001  last resort\n    pass",
     "except ValueError:\n    pass",                        # narrow, not broad
     "except (OSError, ValueError):\n    return None",      # narrow tuple

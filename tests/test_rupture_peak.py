@@ -62,10 +62,10 @@ from smfs_catalog.roi_events import (  # noqa: E402
 # Rupture 2: rise_idx=90, idx=95, fall_idx=100.
 #
 # Ramp 2's segment is [r1.fall_idx=60, r2.rise_idx=90] → peak 40 at idx 88. Right.
-# The OLD window was [r1.idx=55, r2.idx=95] → it reaches back into rupture 1's
-# half-finished drop, where force is still ~62 — well above ramp 2's own peak of
-# 40. argmax then returns idx 55 and reports rupture 2's force as ~62. Wrong
-# rupture, wrong force.
+# A window between d1 argmaxes, [r1.idx=55, r2.idx=95], reaches back into
+# rupture 1's half-finished drop, where force is still ~62 — well above ramp 2's
+# own peak of 40. argmax then returns idx 55 and reports rupture 2's force as
+# ~62. Wrong rupture, wrong force.
 
 def _inverted_pair_force() -> np.ndarray:
     f = np.zeros(111)
@@ -103,11 +103,11 @@ def test_ramp_force_peak_clamps_to_the_array() -> None:
 
 
 def test_d1_edge_bounds_find_the_right_peak_and_argmax_bounds_do_not() -> None:
-    """THE REGRESSION. This is the bug ramp_force_peak was extracted to kill.
+    """The failure ramp_force_peak exists to prevent.
 
     Segment bounds (prev fall → this rise) exclude the previous rupture's drop.
-    The old bounds (prev d1 argmax → this d1 argmax) do not, and on an
-    inverted pair they return a peak that belongs to the previous rupture."""
+    Bounds at the d1 argmaxes (prev d1 argmax → this d1 argmax) do not, and on
+    an inverted pair they return a peak that belongs to the previous rupture."""
     f = _inverted_pair_force()
 
     correct = ramp_force_peak(f, R1_FALL, R2_RISE)          # segment bounds
@@ -116,16 +116,16 @@ def test_d1_edge_bounds_find_the_right_peak_and_argmax_bounds_do_not() -> None:
         f"ramp 2's rupture force is 40, got {f[correct]}"
     )
 
-    # The rejected convention: window bounded by d1 argmax indices.
-    old = R1_IDX + int(np.argmax(f[R1_IDX:R2_IDX + 1]))
-    assert old == R1_IDX, (
+    # The other convention: window bounded by d1 argmax indices.
+    d1_bounded = R1_IDX + int(np.argmax(f[R1_IDX:R2_IDX + 1]))
+    assert d1_bounded == R1_IDX, (
         "a d1-bounded window's argmax lands in rupture 1's unfinished drop"
     )
-    assert f[old] > f[correct], (
+    assert f[d1_bounded] > f[correct], (
         "the whole point: a d1-bounded window reports a HIGHER force (from the previous "
-        f"rupture's decay, {f[old]}) than ramp 2's real peak ({f[correct]})"
+        f"rupture's decay, {f[d1_bounded]}) than ramp 2's real peak ({f[correct]})"
     )
-    assert old != correct, "the two conventions must genuinely disagree here"
+    assert d1_bounded != correct, "the two conventions must genuinely disagree here"
 
 
 def test_edge_pinned_detects_a_truncated_ramp() -> None:

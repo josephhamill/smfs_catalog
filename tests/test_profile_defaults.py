@@ -77,8 +77,7 @@ def test_fresh_db_seeds_every_default_into_the_default_row():
 
 
 def test_the_seed_covers_both_halves_of_a_profile():
-    """The regression itself: view settings must be in the seed, not only the
-    analysis parameters."""
+    """View settings must be in the seed, not only the analysis parameters."""
     seeded = _db.profile_defaults()
     assert set(_db.PARAM_DEFAULTS) <= set(seeded)
     assert set(_db.view_defaults()) <= set(seeded)
@@ -93,11 +92,11 @@ def test_every_declared_grid_key_has_a_seeded_default():
     """THE drift guard.
 
     _profile_spec() is where each 2DH window declares what it persists.  Adding a
-    key there without adding it to view_defaults() recreates the exact bug this
-    change fixed — a setting with no lab default, silently falling through to a
-    code constant for everyone who has not tuned it.  Neither _profile_spec is
-    an instance method in practice (both return a literal list), so they can be
-    called off the class without building a window.
+    key there without adding it to view_defaults() gives a setting with no lab
+    default, silently falling through to a code constant for everyone who has
+    not tuned it.  Neither _profile_spec is an instance method in practice
+    (both return a literal list), so they can be called off the class without
+    building a window.
     """
     from smfs_catalog.physical_2dh_window import Physical2DHWindow
     from smfs_catalog.normalized_2dh_window import Normalized2DHWindow
@@ -115,8 +114,8 @@ def test_every_declared_grid_key_has_a_seeded_default():
 
 def test_declared_defaults_match_the_seeded_ones():
     """The constant a window falls back to and the value seeded into Default must
-    be the same number.  Two answers to 'what is the default' is how the two 2DH
-    windows came to disagree about the align segment in the first place."""
+    be the same number.  Two answers to 'what is the default' let the two 2DH
+    windows disagree, for example about the align segment."""
     from smfs_catalog.physical_2dh_window import Physical2DHWindow
     from smfs_catalog.normalized_2dh_window import Normalized2DHWindow
 
@@ -245,7 +244,8 @@ def test_single_param_read_also_materializes_the_complete_set():
 
 
 def test_grid_params_fall_back_to_default_not_to_the_code_constant():
-    """The bug this change fixes, checked through the real read path.
+    """A grid setting falls back to Default's value, not to the code constant,
+    checked through the real read path.
 
     _load_grid_params is exercised directly rather than by building a window: a
     2DH needs a QApplication, a populated catalog and real curve files, and a
