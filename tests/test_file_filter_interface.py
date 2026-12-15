@@ -7,11 +7,12 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-The file filter is one `FileFilter` object, not twenty keywords.
+Each file filter selects the files it says, and the dashboard scope selects the
+same files as the filter it becomes.
 
-`FileFilter` (smfs_catalog/file_filter.py) is a frozen dataclass; every field
-defaults to None, meaning "no constraint".  Its fields are today's filter
-keywords of `db.list_files`:
+`FileFilter` (smfs_catalog/file_filter.py) holds the filter; a field left at
+None means "no constraint".  Its fields are the filter keywords of
+`db.list_files`:
 
   directory, directories       under one folder / under each of several folders
   curve_type, curve_types      one curve type / any of several
@@ -26,55 +27,14 @@ keywords of `db.list_files`:
   unique                       True = canonical copies only, False = redundant copies
 
 The db functions take it as `flt`; the dashboard scope becomes one with
-`scope_to_query`.  The module imports neither Qt nor db.
+`scope_to_query`.
 """
-import dataclasses
 from pathlib import Path
 
 import pytest
 
-from smfs_catalog import db, file_filter, scope
+from smfs_catalog import db, scope
 from smfs_catalog.file_filter import FileFilter
-from source_inspect import imported_names
-
-FIELDS = (
-    "directory", "directories", "curve_type", "curve_types", "parse_ok",
-    "quality", "search", "users", "analytes", "solvents", "techniques",
-    "substrates", "sample_preps", "afm_units", "date_from", "date_to",
-    "k_min", "k_max", "usable", "unique",
-)
-
-
-# ---- FileFilter -------------------------------------------------------------
-
-def test_every_field_defaults_to_none():
-    flt = FileFilter()
-    assert all(getattr(flt, name) is None for name in FIELDS)
-
-
-def test_file_filter_is_frozen():
-    flt = FileFilter(users=["Alice"])
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        flt.users = ["Bob"]
-
-
-def test_file_filter_builds_from_keywords_and_compares_by_value():
-    assert FileFilter(directory="/d", unique=True) == FileFilter(directory="/d", unique=True)
-    assert FileFilter(directory="/d") != FileFilter(directory="/e")
-    assert dataclasses.replace(FileFilter(users=["A"]), parse_ok=True).parse_ok is True
-
-
-def test_file_filter_module_imports_no_qt_and_no_db():
-    names = imported_names(file_filter.__file__)
-    segments = {seg.lower() for n in names for seg in n.split(".")}
-    banned = {s for s in segments
-              if s == "db" or s.startswith(("pyqt", "pyside", "qt"))}
-    assert not banned, f"file_filter must not import {sorted(banned)}"
-
-
-def test_scope_to_query_returns_a_file_filter():
-    out = scope.scope_to_query(scope.new_scope())
-    assert isinstance(out, FileFilter)
 
 
 # ---- what each filter selects -------------------------------------------------

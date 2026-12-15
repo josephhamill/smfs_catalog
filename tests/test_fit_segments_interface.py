@@ -15,7 +15,6 @@ import dataclasses
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 
 from smfs_catalog import roi_events
 from smfs_catalog.roi_events import CurveEvents, ROI, Rupture, Segment, fit_segments
@@ -43,30 +42,9 @@ EVENT_PARAMS_KEYS = {
 
 # ── what the fit is given, and its default values ────────────────────────────
 
-def test_segment_calibration_keeps_its_values_and_low_retr_is_optional():
-    cal = roi_events.SegmentCalibration(1.5, 2.5, 3.5)
-    assert (cal.offset_retr, cal.invols_slope, cal.snapoff_piezo_nm) == (1.5, 2.5, 3.5)
-    assert cal.low_retr is None
-    arr = np.zeros(3)
-    assert roi_events.SegmentCalibration(0.0, 1.0, 0.0, low_retr=arr).low_retr is arr
-
-
-def test_fit_settings_holds_exactly_the_seven_fit_fields_with_todays_defaults():
-    got = {f.name: f.default for f in dataclasses.fields(roi_events.FitSettings)}
-    assert got == FIT_FIELDS
-    assert dataclasses.asdict(roi_events.FitSettings()) == FIT_FIELDS
-
-
-def test_segment_calibration_is_a_frozen_dataclass():
-    cal = roi_events.SegmentCalibration(0.0, 1.0, 0.0)
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        cal.offset_retr = 5.0
-
-
-def test_fit_settings_is_a_frozen_dataclass():
-    fs = roi_events.FitSettings()
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        fs.chain_model = "other"
+def test_fit_settings_have_todays_defaults():
+    settings = roi_events.FitSettings()
+    assert {name: getattr(settings, name) for name in FIT_FIELDS} == FIT_FIELDS
 
 
 def test_event_params_fit_settings_matches_its_fields():

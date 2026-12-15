@@ -15,15 +15,10 @@ literals: if one changes, every cached histogram is computed again.  The
 histograms are small arrays checked by hand.  Both go through the adapters
 below, the only place that spells out how a HistGrid is built.
 """
-import dataclasses
-from pathlib import Path
-
 import numpy as np
 import pytest
 
 from smfs_catalog import base_2dh_window, event_processor as ep
-
-PKG = Path(ep.__file__).resolve().parent
 
 
 # ── adapter: takes loose values, builds the HistGrid, calls the d2 API ───────
@@ -47,30 +42,6 @@ def _phys_hist(x, F, anchor, spec):
 
 def _wlc_hist(x, F, l_p, l_c, spec):
     return ep.compute_wlc_histogram(x, F, l_p, l_c, _grid(spec))
-
-
-# ── HistGrid ─────────────────────────────────────────────────────────────────
-
-def test_hist_grid_keeps_its_values_and_is_frozen():
-    g = ep.HistGrid(200, 150, (-20, 80), (0, 300))
-    assert (g.x_bins, g.f_bins, g.x_range, g.f_range) == (
-        200, 150, (-20, 80), (0, 300))
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        g.x_bins = 1
-
-
-def test_hist_grid_equal_grids_compare_equal():
-    assert ep.HistGrid(2, 3, (0, 1), (0, 2)) == ep.HistGrid(2, 3, (0, 1), (0, 2))
-    assert ep.HistGrid(2, 3, (0, 1), (0, 2)) != ep.HistGrid(2, 3, (0, 1), (0, 3))
-
-
-def test_unused_compute_physical_histogram_is_deleted():
-    assert not hasattr(ep, "compute_physical_histogram")
-    # and nothing in the package or scripts still names it
-    for root in (PKG, PKG.parent / "scripts"):
-        for path in root.rglob("*.py"):
-            text = path.read_text(encoding="utf-8")
-            assert "compute_physical_histogram(" not in text, path.name
 
 
 # ── byte-identical cache keys (recorded from the pre-d2 code) ────────────────

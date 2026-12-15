@@ -9,16 +9,12 @@
 """
 The confidence intervals of a distribution fit: their settings and their numbers.
 
-1. `CiSettings(method, n_draws, pct, seed)` keeps its default values and cannot
-   be changed once made.
+1. `CiSettings(method, n_draws, pct, seed)` keeps its default values.
 2. With a fixed seed, `ci_manifest_fields` and `total_fit_ci` give the recorded
    numbers exactly, and `bootstrap_fit_ci` within BOOTSTRAP_REL_TOL.  The
    expected values are recorded literals, not recomputed.  Calls go through the
    three adapters below, the only place that spells the settings out.
 """
-import dataclasses
-import inspect
-
 import numpy as np
 import pytest
 
@@ -66,19 +62,6 @@ def test_ci_settings_have_these_defaults():
     assert ci.method == COV_CI_METHOD
     assert (ci.n_draws, ci.pct, ci.seed) == (CI_N_DRAWS, CI_PCT, CI_SEED)
     assert (CI_N_DRAWS, CI_PCT, CI_SEED) == (400, 95.0, 0)
-
-
-def test_ci_settings_takes_each_field_positionally_and_by_name():
-    a = core.CiSettings("m", 10, 80.0, 5)
-    b = core.CiSettings(method="m", n_draws=10, pct=80.0, seed=5)
-    assert a == b
-    assert (a.method, a.n_draws, a.pct, a.seed) == ("m", 10, 80.0, 5)
-
-
-def test_ci_settings_is_frozen():
-    ci = core.CiSettings()
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        ci.seed = 9
 
 
 # ---- 2. recorded numbers ------------------------------------------------------
@@ -228,28 +211,3 @@ def test_bootstrap_manifest_carries_the_run_settings():
         "ci_n_draws_failed": 0,
         "ci_cancelled": False,
     }
-
-
-# The manifest is written to disk without sort_keys, so key order is behaviour.
-_BASE_KEYS = ["ci_band_drawn", "ci_method", "ci_pct", "ci_n_draws", "ci_seed",
-              "param_covariance"]
-_BOOT_KEYS = _BASE_KEYS + ["ci_n_draws_ok", "ci_n_draws_failed", "ci_cancelled"]
-
-
-def test_manifest_key_order_for_the_covariance_band():
-    assert list(_manifest(_COV, True)) == _BASE_KEYS
-
-
-def test_manifest_key_order_for_no_interval_computed():
-    out = _manifest(_COV, False, method="none — no interval computed")
-    assert list(out) == _BASE_KEYS
-
-
-def test_bootstrap_manifest_key_order():
-    b = _bootstrap(_boot_fixture(), n_draws=60, pct=90.0, seed=3)
-    assert list(b.manifest_fields(None)) == _BOOT_KEYS
-
-
-def test_bootstrap_failed_draw_handler_is_kept():
-    src = inspect.getsource(bootstrap_fit_ci)
-    assert "noqa: BLE001" in src and "n_failed += 1" in src

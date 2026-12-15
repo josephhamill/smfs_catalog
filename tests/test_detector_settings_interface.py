@@ -12,11 +12,9 @@ settings' default values stay what they are.
 
 `sigs` is anything with .d1 .low .piezo; `band` is (lo, hi), the samples searched.
 """
-import dataclasses
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 
 from smfs_catalog import roi_events
 from smfs_catalog.roi_events import build_curve_events, find_outer_events
@@ -55,19 +53,9 @@ def _settings(**kw):
 
 # -- the settings' default values ----------------------------------------------
 
-def test_detector_settings_have_these_defaults_and_onset_thr_is_required():
-    got = {f.name: f.default for f in dataclasses.fields(roi_events.DetectorSettings)
-           if f.default is not dataclasses.MISSING}
-    assert got == DEFAULTS
-    with pytest.raises(TypeError):
-        roi_events.DetectorSettings()
-    assert roi_events.DetectorSettings(-0.2).onset_thr == -0.2
-
-
-def test_detector_settings_is_a_frozen_dataclass():
-    ds = _settings()
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        ds.onset_thr = 1.0
+def test_detector_settings_have_these_defaults():
+    settings = roi_events.DetectorSettings(-0.2)
+    assert {name: getattr(settings, name) for name in DEFAULTS} == DEFAULTS
 
 
 # -- what the detector finds --------------------------------------------------

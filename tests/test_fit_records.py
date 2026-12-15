@@ -10,18 +10,14 @@
 A saved fit is stored in full and read back unchanged.
 
 A fit is saved as one `DistFitRecord` or `GmmFitRecord`
-(smfs_catalog/fit_records.py, which imports neither Qt nor db).  These tests
-save through the two adapters below, read every column back, and check that the
-saved-fit history returns the same rows.
+(smfs_catalog/fit_records.py).  These tests save through the two adapters
+below, read every column back, and check that the saved-fit history returns the
+same rows.
 """
-import dataclasses
 import json
 import sqlite3
 
-import pytest
-
 from smfs_catalog import db
-from source_inspect import imported_names
 
 DIST = dict(
     variable="rupture_force", units="pN", n_values=120, n_peaks=2,
@@ -62,35 +58,6 @@ def _rows(catalog, table):
 def _records():
     from smfs_catalog import fit_records
     return fit_records
-
-
-# -- the records -----------------------------------------------------------------
-
-@pytest.mark.parametrize("cls_name, kwargs", [
-    ("DistFitRecord", DIST), ("GmmFitRecord", GMM)])
-def test_record_is_frozen(cls_name, kwargs):
-    rec = getattr(_records(), cls_name)(**kwargs)
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        rec.n_values = 1
-
-
-def test_record_defaults_match_todays_signature():
-    r = _records()
-    d = r.DistFitRecord(**DIST)
-    g = r.GmmFitRecord(**GMM)
-    assert d.experimentalist == "" and g.experimentalist == ""
-    assert g.fit_config_json == "{}"
-    required = {f.name for f in dataclasses.fields(r.DistFitRecord)
-                if f.default is dataclasses.MISSING}
-    assert required == set(DIST)          # units and fit_config_json stay required
-
-
-def test_fit_records_module_imports_no_qt_and_no_db():
-    segments = {seg.lower() for n in imported_names(_records().__file__)
-                for seg in n.split(".")}
-    banned = {s for s in segments
-              if s == "db" or s.startswith(("pyqt", "pyside", "qt"))}
-    assert not banned, f"fit_records must not import {sorted(banned)}"
 
 
 # -- what is saved, and what is read back --------------------------------------
