@@ -37,7 +37,7 @@ from PyQt6.QtWidgets import (
 import curve_factory as cf
 from smfs_catalog import curve_analysis, db, quantities, roi_pipeline, variables
 
-# variant -> measured date; three files on each date
+# one file per variant, in this order, and its measured date: three files on each date
 VARIANT_ORDER = ["one_rupture", "two_rupture", "noisy_two_rupture",
                  "two_outer_events", "rising_two_rupture", "flat"]
 DATES = ["2026-01-01", "2026-01-02", "2026-01-01", "2026-01-02", "2026-01-01", "2026-01-02"]
@@ -54,7 +54,7 @@ def analysed(tmp_path_factory):
     paths, variant_of, ids = [], {}, []
     for variant, date in zip(VARIANT_ORDER, DATES):
         raw = f"/data/session/{variant}.ibw"
-        file_id = db.upsert_file(
+        db.upsert_file(
             {"path": raw, "filename": f"{variant}.ibw",
              "first_seen": "2026-01-01T00:00:00", "last_seen": "2026-01-01T00:00:00",
              "parse_ok": 1, "curve_type": "continuous_stretch", "analyte": "titin",
@@ -62,7 +62,7 @@ def analysed(tmp_path_factory):
         stored = db.normalize_path(raw)
         paths.append(stored)
         variant_of[stored] = variant
-        ids.append(db.get_file_id(stored, db_path) if file_id is None else file_id)
+        ids.append(db.get_file_id(stored, db_path))
         db.write_file_metadata(ids[-1], {"ThermalTemperature": 298.15}, db_path)
 
     db.enqueue_files(ids, db_path)
@@ -250,7 +250,8 @@ def test_remove_files_dialog_counts_the_cohort_and_defaults_to_keeping_the_files
 def test_repoint_dialog_lists_the_folder_the_catalog_holds_and_its_file_count(analysed):
     from smfs_catalog.repoint_dialog import RepointDataDialog
     db_path, paths, _, _ = analysed
-    folder = paths[0].rsplit("/", 1)[0]
+    # The folder as the catalog stores it: on Windows a drive letter and backslashes.
+    folder = os.path.dirname(paths[0])
     dlg = _shown(RepointDataDialog(db_path))
     try:
         rows = [row for t in dlg.findChildren(QTableWidget) for row in _table_rows(t)]
