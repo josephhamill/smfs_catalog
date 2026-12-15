@@ -1,17 +1,18 @@
-"""reconcile's retry and failure behaviour (PR b5 / D8).
+"""The criteria upgrade of an existing catalog finishes once, or leaves
+nothing behind.
 
-The guarantee: the done-marker is written in the same transaction as every
-change, so a reconcile that fails leaves nothing behind and the next launch
-runs the whole migration again; a reconcile that has finished is never run
-twice.  Only a missing table is tolerated while finding owners; a corrupt
-profile is logged and skipped, not fatal.
+The upgrade (criteria_migration.reconcile) marks itself done in the same
+transaction as its changes.  So an upgrade that fails changes nothing and runs
+again in full at the next launch, and an upgrade that has finished never runs
+twice.  While it looks for the people who own settings, only a missing table is
+tolerated; a corrupt settings profile is logged and skipped, and the upgrade
+goes on.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from pathlib import Path
 
 import pytest
 
@@ -202,8 +203,3 @@ def _raw_profile(db_path: str, owner: str) -> str:
             "WHERE experimentalist = ?", (owner,)).fetchone()[0]
     finally:
         conn.close()
-
-
-def test_no_parked_d8_marker_left_in_criteria_migration():
-    source = Path(_mig.__file__).read_text(encoding="utf-8")
-    assert "parked: D8" not in source

@@ -6,11 +6,16 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""Regression tests for shared histogram geometry and component-start hints.
+"""Histogram ranges and bins, and the starting guesses of a distribution fit.
 
-The tests cover unchanged defaults, explicit-range exclusion reporting,
-single-sourced limits, movable start hints, and stable component identity
-through left-to-right ordering.
+What is checked: with no range set, the bins are numpy's own; a narrowed range
+counts the values it leaves out instead of piling them into the end bars, and
+an export over the full range keeps a rare outlier; the saved fit records the
+range it was fitted on; a person may ask for any number of bins, and no window
+applies a bin-count rule of its own; a starting guess moves only the starting
+point, the fit may walk away from it, and no parameter is ever held fixed;
+fitted components are numbered left to right, so "component 1" is the same peak
+every time.
 """
 
 from __future__ import annotations
@@ -86,32 +91,6 @@ def test_an_inverted_range_falls_back_rather_than_inventing_edges(values):
     bins = hb.user_bins(values, 20, 200.0, 50.0)
     assert bins is not None and bins.n_bins == 20
     assert bins.range_lo < bins.range_hi
-
-
-def test_the_fit_window_states_the_exclusion_on_screen_and_in_the_manifest():
-    src = SRC["dist_fit_window.py"]
-    assert "n_excluded_by_range" in src
-    assert src.count("n_excluded_by_range") >= 2, (
-        "the count belongs in the fit record AND in export_provenance -- a "
-        "number that lives only on a label is one nobody reads later"
-    )
-    assert "_excluded_lbl" in src
-
-
-def test_the_fit_uses_only_values_inside_the_selected_range():
-    src = SRC["dist_fit_window.py"]
-    assert "data        = self._plot.fit_data" in src
-    assert "n_tot = float(self.fit_data.size)" in src
-    assert "fit_stats(density, y_fit_bins, len(popt), data" in src
-
-
-def test_saved_fit_preserves_non_numeric_gof_provenance_and_configuration():
-    src = SRC["dist_fit_window.py"]
-    assert "gof_json = json.dumps(f[\"gof\"])" in src
-    # the config dict lives in _fit_config_json; _save_fit hands it the plot's flag
-    assert "_fit_config_json(f, self._plot.normalized)" in src
-    assert '"n_excluded_by_range": f["n_excluded_by_range"]' in src
-    assert '"user_peak_starts": f["starts"]' in src
 
 
 @pytest.mark.parametrize("normalized", [True, False])

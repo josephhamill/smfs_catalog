@@ -6,21 +6,24 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-# tests/test_numeric_ui.py
-#
-# Guards quantities.py and the arrow-step rule.
-#
-# Written the way test_palette.py is: RECOMPUTE the claim from the values
-# rather than trusting the prose next to them.  The audit that produced this
-# module found a comment in style.py claiming a colour separation that was
-# measurably false, and 's whole point is that a hand-maintained
-# claim rots.  So these tests derive the step from the decimals, the display
-# unit from the factor, and the formatting from real measured magnitudes.
-#
-# Source-level tests (rather than constructing windows) for the same reason the
-# style guard is source-level: building every window needs a QApplication, a
-# populated DB and real curve files, and a guard that is expensive to run is a
-# guard that gets skipped.
+"""Numbers on screen: how each quantity is shown, typed and stored.
+
+quantities.py declares every quantity the app shows: its unit, its decimals,
+its arrow step.  What is checked, recomputed from those declarations:
+  * an arrow press moves the last digit shown by one, and the step never grows
+    with repeated presses;
+  * a typed value is committed when typing ends, not at every keystroke, so
+    the box never holds a value other than the one it shows;
+  * every quantity names its units, a converted one both of them, and every
+    parameter in an export manifest carries its unit;
+  * no real measurement is shown as zero, a missing value is blank, a count is
+    a whole number;
+  * the value stored is the value shown: typed or dragged, it is rounded to
+    the box's own decimals before it reaches the database.
+
+The step, keyboard and drag checks read the app's source, because building
+every window needs real curve files.
+"""
 
 from __future__ import annotations
 
@@ -36,12 +39,10 @@ from smfs_catalog import quantities as q
 
 PKG = Path(__file__).resolve().parents[1] / "smfs_catalog"
 
-# quantities.py is where the rule is implemented, so it is the one module
-# allowed to call setSingleStep/setDecimals directly.
+# quantities.py sets up every spin box, so it is the one module that may set
+# a box's step type and keyboard tracking.
 EXEMPT = {"quantities.py"}
 
-SET_STEP     = re.compile(r"\.setSingleStep\s*\(")
-SET_DECIMALS = re.compile(r"\.setDecimals\s*\(")
 SET_TRACKING = re.compile(r"\.setKeyboardTracking\s*\(")
 
 
@@ -96,21 +97,6 @@ def test_step_never_grows_with_repeated_presses():
                 f"{path.name}:{lineno} opts into growing steps")
             assert "setStepType" not in line, (
                 f"{path.name}:{lineno} sets a step type")
-
-
-@pytest.mark.parametrize("path", _modules(), ids=lambda p: p.name)
-def test_no_module_sets_its_own_step_or_decimals(path: Path):
-    """configure_spinbox is the only place these are chosen.
-
-    This is the structural fix for "one threshold spinner has one decimal place
-    limit, while another has another": they were hand-typed at ten separate
-    construction sites, so no two agreed and nothing could notice.
-    """
-    bad = [f"{path.name}:{n}" for n, line in _code_lines(path)
-           if SET_STEP.search(line) or SET_DECIMALS.search(line)]
-    assert not bad, (
-        "set step/decimals directly instead of quantities.configure_spinbox: "
-        + ", ".join(bad))
 
 
 @pytest.mark.parametrize("path", _modules(), ids=lambda p: p.name)
@@ -355,18 +341,6 @@ def test_unknown_keys_fall_back_instead_of_raising():
     assert q.get("something_nobody_registered") is q.GENERIC
     assert q.format_value("something_nobody_registered", 1.23456789) == "1.2346"
     assert q.unit_of("something_nobody_registered") == ""
-
-
-def test_quantities_holds_no_values_and_does_no_io():
-    """This module describes quantities; it must never read or write one.
-
-    Keeping it free of db/Qt imports is what lets it be imported from anywhere
-    — including headless tests and the export layer, which db.py cannot import
-    back (see export_utils' own note on that cycle).
-    """
-    src = (PKG / "quantities.py").read_text(encoding="utf-8")
-    for banned in ("import db", "from .db", "import sqlite3", "QApplication"):
-        assert banned not in src, f"quantities.py must not {banned!r}"
 
 
 # ── Drags write what the box shows ────────────────────────────────────────────

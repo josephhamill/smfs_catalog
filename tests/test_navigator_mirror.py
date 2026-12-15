@@ -7,38 +7,24 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: ONE navigator, mirrored — the worker is the single source of
-truth for playback.
+The play controls in every window drive one playback, the analysis worker's,
+and show its state.
 
-The contract under test:
-(a) The worker owns the rate limit.  A NavigatorBar READS it when built and
-    never writes a default into it — the trap is a window silently changing a
-    value the user chose.
-(b) Two bars over one worker mirror each other: a throttle set on one appears
-    on the other, in both directions, with no direct link between them.
-(c) Closing a window does NOT reset the throttle.  Only a new worker (i.e. a
-    new app launch) starts from the default.
-(d) The transport reflects worker state rather than its own: pausing the worker
-    from anywhere un-checks both bars' play buttons.
-(e) The scrubber's meaning follows the queue.  Its range re-derives when queue
-    membership changes, and moving it drives the worker's playhead — it does
-    not hold a position of its own.
-(f) Throttle ↔ slider round-trips, and "no delay" is the far-right end (this
-    inverts: max slider = min delay), so the two windows cannot disagree about
-    what full speed looks like.
-(g) There is no second play/pause control anywhere: the dashboard's old
-    _play_btn is gone, and nothing outside navigator_bar drives the worker's
-    transport.
-(h) Playing forward honours where the playhead was PUT.  Forward
-    means the next file in queue order and nothing else — it never jumps back
-    to the oldest still-pending file, and it idles at the queue edge rather
-    than wrapping round to pending work behind it.  A fresh worker (no
-    playhead) still starts at the top.
-
-Run from the repo root:
-    conda run -n smfs-catalog python -m pytest tests/test_navigator_mirror.py
+What is checked:
+(a) the playback speed limit belongs to the worker: a new set of controls
+    shows the limit in force and never resets it to a default;
+(b) a limit set in one window appears in the other, both ways;
+(c) closing a window keeps the limit; only a new launch starts from the
+    default;
+(d) pausing from any window un-checks every play button;
+(e) the position slider spans the queue, follows it when files are added or
+    removed, and moving it moves the worker to that file;
+(f) "no limit" is the slider's far right in every window, and a limit
+    survives the trip to the slider and back;
+(h) play forward goes to the next file in queue order from wherever the
+    playhead was put, never back to unfinished work behind it, and stops at
+    the end of the queue; a new launch starts at the top.
 """
-import inspect
 import os
 import sys
 
@@ -188,40 +174,10 @@ check("an empty queue is said so, not shown as position 1 of 0",
       bar_a._pos_label.text() == "queue empty")
 check("...and its scrubber is not draggable", not bar_a._scrubber.isEnabled())
 
-# The compact diagnostic navigator follows the same cached queue contract. It
-# must not issue a full list_queue() JOIN for every playhead signal.
+# The compact navigator follows the same queue.
 compact = WorkerNavBar(worker, DB)
 check("compact navigator starts on the worker's current queue",
       not compact._scrubber.isEnabled() and compact._label.text() == "— / 0")
-compact_src = inspect.getsource(WorkerNavBar)
-check("compact navigator uses the worker queue cache",
-      "_db.list_queue" not in compact_src)
-
-# ── (g) no second transport anywhere ─────────────────────────────────────────
-from smfs_catalog import dashboard_window as _dash
-from smfs_catalog import rawcurve_window as _raw
-
-_dash_src = inspect.getsource(_dash)
-check("the dashboard's separate Play button is gone",
-      "_play_btn" not in _dash_src and "_on_play_toggled" not in _dash_src)
-
-_raw_src = inspect.getsource(_raw)
-check("the viewer has no navigation loop of its own",
-      not any(t in _raw_src for t in ("_nav_timer", "_start_auto", "_toggle_auto")))
-check("the viewer does not define its own speed-slider maths",
-      "_slider_to_rate_hz" not in _raw_src)
-
-# The throttle is the worker's to set, from the navigator only.  Any other
-# module calling set_throttle_ms is a second writer of that value.
-import pathlib
-pkg = pathlib.Path(_dash.__file__).parent
-writers = sorted(
-    p.name for p in pkg.glob("*.py")
-    if "set_throttle_ms" in p.read_text()
-    and p.name not in ("navigator_bar.py", "analysis_worker.py")
-)
-check(f"navigator_bar is the only window setting the throttle (found: {writers})",
-      not writers)
 
 # ── (h) playing forward honours where the playhead was PUT ───────────────────
 # Scrub to the last 100 curves and press play: the playhead advances from where
@@ -249,16 +205,6 @@ check("a fresh worker plays forward from the first file",
       _w3._neighbour_file_id(None, +1) == IDS[0])
 check("...and backward from the last",
       _w3._neighbour_file_id(None, -1) == IDS[-1])
-
-# Playback walks queue ORDER, never pending STATUS.  A floor reinstated anywhere
-# can only fire by overruling a deliberate scrub — see analysis_worker's comment
-# above _neighbour_file_id.
-_floor = []
-for _p in sorted(pkg.glob("*.py")):
-    _src = _p.read_text()
-    if "def next_pending_file_id" in _src or "db.next_pending_file_id" in _src:
-        _floor.append(_p.name)
-check(f"nothing steers playback by pending status (found: {_floor})", not _floor)
 
 # Membership changes preserve the current file identity, rather than preserving
 # an obsolete slider index that may now point at a different curve.

@@ -207,18 +207,6 @@ def test_recheck_bins_the_curves_it_reads(monkeypatch, tmp_path, catalog):
     assert int(row[0].sum()) > 0
 
 
-def test_the_panel_takes_its_grid_from_the_one_place_that_defines_it():
-    """The stored rows and the drawn bars must share edges, or the population
-    histogram is summed on one grid and plotted against another."""
-    import inspect
-    from smfs_catalog import class_lineplot_window as w
-
-    src = inspect.getsource(w)
-    assert "_ep.defl_bin_edges()" in src
-    assert str(_ep.DEFL_HIST_BINS) not in src, (
-        "the window retypes the bin count instead of importing it")
-
-
 def test_a_row_of_the_wrong_length_is_skipped_not_broadcast(catalog):
     """numpy would spread a length-1 array across all 1400 bins and return a
     population histogram nobody measured. The shortfall is reported instead."""

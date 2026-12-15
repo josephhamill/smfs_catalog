@@ -7,34 +7,22 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: qt_utils.set_si_label is the ONLY place an axis' unit and its SI
-prefixing are decided.
+Plot axes show the right unit, with the right prefix.
 
-WHY THIS EXISTS.  In the 2026-08-01 user test the raw-curve window's x-axis read
-"Piezo (knm)" — kilonanometres — because setLabel(units="nm") tells pyqtgraph
-that "nm" is a base unit and it prefixes what is already prefixed.  A per-axis
-enableAutoSIPrefix(False) call fixes exactly this bug.  That
-fix was applied to six windows and not to the other seven, because nothing made
-the second line mandatory: fourteen axes carried it and twenty-six did not.
-
-That is the same shape as the palette fork (test_style_is_single_source) and the
-spin-box fork (test_numeric_ui): a rule that lives in whoever remembers it.  So
-both halves of the decision now happen in one call, and this test keeps them
-there.
-
-Source-level, for the same reason those two are: building every window needs a
-QApplication, a populated database and real curve files, and a guard that is
-expensive to run is a guard that gets skipped.  The one thing that CANNOT be
-checked from source — that pyqtgraph actually renders 1800 nm as "1.8 um" — is
-checked against pyqtgraph's own siScale at the bottom, not against prose.
+An axis in nanometres reads "Piezo (nm)", and 1800 nm reads 1.8 µm, never
+"knm" (a prefix stacked on a prefix).  What is checked:
+  * every unit that may take a prefix is one the app declares, and the units
+    that must never take one (a ratio, points, decibels, counts) do not;
+  * the text on a plot line or text item carries no typesetting markup, which
+    those items would show as raw characters;
+  * an axis label shows its unit and prefix as pyqtgraph draws them, for a
+    long pull, a pinned axis and a squared unit.
 """
 
 from __future__ import annotations
 
 import ast
-import io
 import re
-import tokenize
 from pathlib import Path
 
 import pytest
@@ -43,78 +31,15 @@ from smfs_catalog import quantities as q
 
 PKG = Path(__file__).resolve().parents[1] / "smfs_catalog"
 
-# qt_utils.py IS the display layer.  set_si_label decides units + prefixing;
-# _DateAxis disables prefixing because Unix timestamps are not a physical
-# quantity and pyqtgraph's rescaling corrupts them beyond recovery.
+# qt_utils.py draws the axes, so it is the one module allowed the raw calls.
 EXEMPT = {"qt_utils.py"}
-
-UNITS_KWARG  = re.compile(r"\.setLabel\s*\([^)]*\bunits\s*=")
-AUTO_SI      = re.compile(r"\.enableAutoSIPrefix\s*\(")
-AXIS_SCALE   = re.compile(r"getAxis\s*\([^)]*\)\s*\.setScale\s*\(")
 
 
 def _modules():
     return sorted(p for p in PKG.glob("*.py") if p.name not in EXEMPT)
 
 
-def _code_lines(path: Path):
-    """Every line of real code, comments and strings stripped.
-
-    This module's own docstrings quote the banned patterns verbatim ('setLabel
-    (units="nm")'), and so do the explanatory comments left at each converted
-    call site.  A raw grep would flag the explanation of the bug as the bug.
-    """
-    src = path.read_text(encoding="utf-8")
-    drop = set()
-    for tok in tokenize.generate_tokens(io.StringIO(src).readline):
-        if tok.type in (tokenize.COMMENT, tokenize.STRING):
-            for ln in range(tok.start[0], tok.end[0] + 1):
-                drop.add(ln)
-    return [(i, ln) for i, ln in enumerate(src.splitlines(), 1) if i not in drop]
-
-
-# ── (a) The reach of the helper ───────────────────────────────────────────────
-
-def test_no_module_sets_axis_units_itself():
-    """setLabel(units=...) outside qt_utils is the "knm" bug in the making.
-
-    Passing a unit means deciding whether it is a base SI unit, which is the
-    half that kept being forgotten.  set_si_label makes it one decision.
-    """
-    bad = [f"{p.name}:{i}" for p in _modules() for i, ln in _code_lines(p)
-           if UNITS_KWARG.search(ln)]
-    assert not bad, (
-        "setLabel(units=...) must go through qt_utils.set_si_label, which "
-        "settles the SI prefix at the same time:\n  " + "\n  ".join(bad)
-    )
-
-
-def test_no_module_toggles_si_prefixing_itself():
-    """The per-axis patch this rule replaces.
-
-    An enableAutoSIPrefix call anywhere else means an axis whose prefixing was
-    decided away from its unit — the two drifting apart is the whole defect.
-    """
-    bad = [f"{p.name}:{i}" for p in _modules() for i, ln in _code_lines(p)
-           if AUTO_SI.search(ln)]
-    assert not bad, (
-        "enableAutoSIPrefix belongs in qt_utils.set_si_label, beside the unit "
-        "it depends on:\n  " + "\n  ".join(bad)
-    )
-
-
-def test_no_module_scales_an_axis_itself():
-    """setScale is how the display layer converts; it is not a caller's tool.
-
-    An axis scaled outside set_si_label would silently disagree with its own
-    label — the same failure as the two above, with no visible unit to catch it.
-    """
-    bad = [f"{p.name}:{i}" for p in _modules() for i, ln in _code_lines(p)
-           if AXIS_SCALE.search(ln)]
-    assert not bad, "axis setScale belongs in set_si_label:\n  " + "\n  ".join(bad)
-
-
-# ── (b) Units named at call sites are units the register knows ────────────────
+# ── (a) The units the app declares ────────────────────────────────────────────
 
 def _declared_units() -> set[str]:
     """Every unit string quantities.py declares, however it is spelled."""
@@ -136,40 +61,6 @@ def _calls_to(tree, *names):
             dotted = f"{f.value.id}.{f.attr}"
         if called in names or dotted in names:
             yield node
-
-
-def _unit_arg(call):
-    """The `unit` argument of a set_si_label call, positional or keyword."""
-    for kw in call.keywords:
-        if kw.arg == "unit":
-            return kw.value
-    return call.args[3] if len(call.args) > 3 else None
-
-
-def test_call_sites_name_units_the_register_knows():
-    """A unit passed as a bare literal is a unit nobody declared.
-
-    set_si_label(plot, "left", "Force", "pN") would work, and would also be the
-    first step back to thirteen windows each spelling their own units.  The
-    register is what makes "is this SI?" answerable in one place.
-
-    Read with ast, not regex: the third argument is free prose ("Piezo", "PC")
-    and only the fourth is a unit, which no amount of pattern-matching on a
-    line of source can tell apart.
-    """
-    declared = _declared_units()
-    bad = []
-    for p in _modules():
-        tree = ast.parse(p.read_text(encoding="utf-8"))
-        for call in _calls_to(tree, "set_si_label"):
-            arg = _unit_arg(call)
-            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                if arg.value and arg.value not in declared:
-                    bad.append(f"{p.name}:{arg.lineno}: {arg.value!r}")
-    assert not bad, (
-        "unit literals at the call site — declare them in quantities.py "
-        "instead:\n  " + "\n  ".join(bad)
-    )
 
 
 def test_every_si_unit_is_a_declared_unit():

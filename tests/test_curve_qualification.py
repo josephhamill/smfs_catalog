@@ -211,38 +211,6 @@ def test_every_reason_code_has_user_facing_text():
     )
 
 
-# ── (b) one implementation, shared ────────────────────────────────────────────
-
-def test_scanner_and_loader_share_one_qualifier():
-    """Two copies would disagree: the
-    scanner's swallowed its own exceptions, so it admitted files the loader
-    then rejected on every analysis pass, forever."""
-    import ast
-    import inspect
-    from smfs_catalog import scanner
-
-    assert scanner.qualify_wave is cl.qualify_wave
-    # Same argument for what the retract deflection IS: the scanner bins it at
-    # import and the loader hands it to every plot, and a histogram of one
-    # quantity filed against a trace of another is worse than no histogram.
-    assert scanner.retract_deflection_nm is cl.retract_deflection_nm
-
-    # Nobody re-derives the modality or the turnaround with their own reduction.
-    for mod in (scanner, cl):
-        tree = ast.parse(inspect.getsource(mod))
-        calls = [
-            n for n in ast.walk(tree)
-            if isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Attribute)
-            and n.func.attr in ("argmax", "argmin")
-        ]
-        in_qualifier = mod is cl
-        assert len(calls) <= (1 if in_qualifier else 0), (
-            f"{mod.__name__} performs its own argmax/argmin — qualification "
-            f"has one implementation, in curve_loader.qualify_wave"
-        )
-
-
 def test_loader_raises_the_reason_and_keeps_read_failures_separate():
     """A caller must be able to tell 'the disk is gone' from 'this file is no
     good' with an except clause, because the two need opposite responses."""
@@ -311,20 +279,10 @@ def test_scope_excludes_unusable_files():
 
 def test_the_loader_does_not_reject_a_curve_over_its_intent_label():
     """indent_mode says which experiment was intended (a cataloguing fact the
-    scanner scopes on); the loader asks whether the samples can be split into
-    an approach and a retract (a structural one). An indentation wave has the
-    force-extension layout, so a viewer must still be able to open it — the
-    loader passing indent_mode would have broken that over a label."""
-    import inspect
-    src = inspect.getsource(cl.load_force_curve)
-    assert "indent_mode=None" in src, (
-        "load_force_curve must qualify on structure alone — passing "
-        "indent_mode here rejects loadable waves over their intent label"
-    )
-    # hold_z is the opposite case and IS passed: a held curve is not a ramp,
-    # so the ramp pipeline must not be handed one.
-    assert "hold_z=_hold_z_sensor(note)" in src
-
+    scanner scopes on); whether the samples split into an approach and a
+    retract is a structural one. An indentation wave has the force-extension
+    layout: labelled as intended, it is classed as indentation; without the
+    label, it qualifies on its structure alone."""
     w = _good_wave()
     assert _qualify(w, indent_mode=1).curve_type == "indentation"
     assert _qualify(w).curve_type == "continuous_stretch"

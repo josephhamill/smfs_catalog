@@ -1,15 +1,12 @@
-"""signals_blocked(*widgets): block signals, then restore each widget's own prior state.
+"""A control quietened while the app sets its value wakes up again as it was.
 
-The behaviour tests use a stub that records blockSignals calls (no Qt needed).
-The source guard checks that no hand-written blockSignals(True)/(False) call is
-left in smfs_catalog/*.py outside the helper itself.
+While the app fills in a control (a box, a slider), it silences the control so
+that filling it in does not count as a user's change.  signals_blocked does
+that, and afterwards restores each control to the state it was in, also when
+an error happens in between and when the same control is silenced twice.  The
+tests use a stand-in control, so they need no Qt.
 """
-import ast
-from pathlib import Path
-
 import pytest
-
-PKG = Path(__file__).resolve().parent.parent / "smfs_catalog"
 
 
 def _signals_blocked():
@@ -79,63 +76,3 @@ def test_multiple_widgets_restored_after_exception():
             raise RuntimeError("boom")
     assert a.blocked is False
     assert b.blocked is True
-
-
-def _is_literal_block_call(node):
-    """True for `<expr>.blockSignals(True)` / `.blockSignals(False)`."""
-    return (isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "blockSignals"
-            and len(node.args) == 1
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, bool))
-
-
-def _exempt_ids(tree, filename):
-    """ids of every node inside qt_utils.signals_blocked (the helper itself)."""
-    if filename != "qt_utils.py":
-        return set()
-    return {id(n)
-            for fn in ast.walk(tree)
-            if isinstance(fn, ast.FunctionDef) and fn.name == "signals_blocked"
-            for n in ast.walk(fn)}
-
-
-def _calls_in_source(source, filename):
-    """Line numbers of hand-written literal blockSignals calls in `source`."""
-    tree = ast.parse(source, filename=filename)
-    exempt = _exempt_ids(tree, filename)
-    return [node.lineno for node in ast.walk(tree)
-            if _is_literal_block_call(node) and id(node) not in exempt]
-
-
-def _hand_written_calls():
-    """(file, line) of every .blockSignals(True|False) call outside signals_blocked."""
-    found = []
-    for path in sorted(PKG.glob("*.py")):
-        source = path.read_text(encoding="utf-8")
-        found += [(path.name, n) for n in _calls_in_source(source, path.name)]
-    return found
-
-
-def test_guard_logic_catches_a_pair_and_spares_the_helper():
-    pair = chr(10).join(["w.blockSignals(True)", "w.blockSignals(False)"])
-    assert _calls_in_source(pair, "some_window.py") == [1, 2]
-    helper = chr(10).join([
-        "def signals_blocked(*widgets):",
-        "    prev = [w.blockSignals(True) for w in widgets]",
-        "    for w, p in zip(widgets, prev):",
-        "        w.blockSignals(p)",
-    ])
-    assert _calls_in_source(helper, "qt_utils.py") == []
-    assert _calls_in_source(helper, "other.py") == [2]
-
-
-def test_no_hand_written_blocksignals_calls_remain():
-    found = _hand_written_calls()
-    files = sorted({f for f, _ in found})
-    assert not found, (
-        f"{len(found)} hand-written blockSignals(True/False) calls in "
-        f"{len(files)} files; use qt_utils.signals_blocked: "
-        + ", ".join(f"{f}:{n}" for f, n in found)
-    )

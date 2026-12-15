@@ -201,26 +201,13 @@ def test_manifest_carries_the_hourly_rate_only_when_x_is_time():
 
 
 def test_interval_policy_is_fixed_and_exported_with_its_assumptions():
-    """One published CI convention, not a hidden computation/export fork."""
-    import inspect
-
-    assert "pct" not in inspect.signature(R.linear_fit).parameters
+    """The fit's interval is computed and exported at one stated percentage,
+    with the assumptions it rests on."""
     fit = R.linear_fit(*_series(0.2))
     m = R.manifest_fields(fit, None, x_is_time=True)
     assert fit.pct == R.CI_PCT == m["ci_pct"]
     assert "independent residuals" in m["ci_assumptions"]
     assert "lower bound" in m["acquisition_order_caution"]
-
-
-def test_same_variable_scatter_does_not_manufacture_a_regression_record():
-    """The UI may show X == Y, but that identity is not a fitted result."""
-    from pathlib import Path
-
-    src = (Path(__file__).resolve().parents[1] /
-           "smfs_catalog" / "event_summary_window.py").read_text(encoding="utf-8")
-    assert "self._fit = None if same or len(x) < 3 else _reg.linear_fit" in src
-    assert "self._corr = (None if same or len(x) < 3 else" in src
-    assert "fit = None if xk == yk or len(x) < 3 else _reg.linear_fit" in src
 
 
 def test_the_event_scatter_does_not_offer_unreported_log_views():

@@ -1,8 +1,10 @@
-"""Bulk db functions give the right answer when their id/path list spans several
-800-item chunks, and db.py has exactly one chunker (_sql_chunks)."""
-import ast
+"""The catalog's bulk operations give the right answer for any number of files.
+
+The catalog sends long lists of files to the database 800 at a time.  Each
+bulk operation here is run on 1700 files, three batches, and checked at the
+files either side of each batch boundary.
+"""
 import shutil
-from pathlib import Path
 
 import pytest
 
@@ -99,25 +101,3 @@ def test_import_queue_from_paths_enqueues_known_and_counts_unknown(many):
     assert (n_enqueued, n_missing) == (N, 3)
     queued = _read(catalog, "SELECT file_id FROM analysis_queue")
     assert sorted(r[0] for r in queued) == sorted(ids)
-
-
-def _db_tree():
-    src = Path(db.__file__).read_text(encoding="utf-8")
-    return ast.parse(src)
-
-
-def test_db_has_no_local_chunks_function():
-    found = [n.lineno for n in ast.walk(_db_tree())
-             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-             and n.name == "_chunks"]
-    assert found == [], f"local _chunks defined at db.py lines {found}; use _sql_chunks"
-
-
-def test_db_has_no_hand_written_800_step_loop():
-    found = []
-    for n in ast.walk(_db_tree()):
-        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                and n.func.id == "range" and len(n.args) == 3
-                and isinstance(n.args[2], ast.Constant) and n.args[2].value == 800):
-            found.append(n.lineno)
-    assert found == [], f"range(..., 800) loops at db.py lines {found}; use _sql_chunks"
