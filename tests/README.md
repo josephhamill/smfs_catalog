@@ -374,6 +374,14 @@ would meet; the first three are your rules.
 
 ## Known
 
-- A21: the case `two_outer_events/muggeo_segmented` can fail on another
+Tests marked as expected to fail still run. The summary counts them as
+"xfailed", or as "xpassed" when they pass.
+
+- A21 and T4: the case `two_outer_events/muggeo_segmented` can fail on another
   computer with no change to the code, because rounding in the last digits of
-  the deflection can decide whether its first segment gets a Muggeo fit.
+  the deflection can decide whether its first segment gets a Muggeo fit. On
+  Windows it gets none, so these two tests expect a failure there.
+- E1: on Windows without a screen, the WLC viewer, the isoforce viewer and Add
+  data measure wider than 1440 px (2206, 1578 and 1450 px; on Linux 1200, 1229
+  and 716 px), because text there measures about twice as wide. These three
+  expect a failure on Windows until they are measured on a real Windows screen.

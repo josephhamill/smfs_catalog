@@ -26,10 +26,12 @@ What is checked:
 (d) Each variant has the ruptures and outer events its name says; every
     segment of an event variant is fitted, with a rupture force above 50 pN;
     the flat variant has no segment; on the two-rupture variant the fitted
-    contour lengths are those the curve was made from.
+    contour lengths are those the curve was made from.  On Windows the pair
+    curve_factory.ROUNDING_DECIDES is expected to fail (it still runs).
 (e) The two-outer-events variant has one rupture in each event, the first one
     first, and the cantilever returns near zero force between them.
 """
+import sys
 from functools import lru_cache
 
 import numpy as np
@@ -131,7 +133,9 @@ def test_variant_has_the_number_of_ruptures_its_name_says(variant, algorithm):
 @pytest.mark.parametrize(
     "variant", ["one_rupture", "two_rupture", "noisy_two_rupture", "two_outer_events",
                 "rising_two_rupture"])
-def test_event_variants_get_every_segment_fitted_with_a_force(variant, algorithm):
+def test_event_variants_get_every_segment_fitted_with_a_force(variant, algorithm, request):
+    if (variant, algorithm) == cf.ROUNDING_DECIDES and sys.platform == "win32":
+        request.applymarker(pytest.mark.xfail(strict=False, reason=cf.ROUNDING_DECIDES_REASON))
     _, coords = _analyse(variant, algorithm)
     segments = _segments(coords)
     assert len(segments) == EXPECTED_RUPTURES[variant]

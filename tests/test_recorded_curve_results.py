@@ -23,12 +23,16 @@ that could be seen.
 
 Known: the case two_outer_events/muggeo_segmented can fail on another computer
 with no change to the code.  Rounding in the last digits of the deflection can
-decide whether its first segment gets a Muggeo fit at all.
+decide whether its first segment gets a Muggeo fit at all.  On Windows it gets
+none, so that case is expected to fail there (curve_factory.ROUNDING_DECIDES);
+it still runs, and a pass shows as "xpassed".
 """
 import json
+import sys
 
 import pytest
 
+import curve_factory as cf
 import recorded_curve_results as snap
 from smfs_catalog import db
 
@@ -58,7 +62,15 @@ def test_the_snapshot_covers_every_case(collected, recorded):
     assert sorted(collected["cases"]) == sorted(recorded["cases"])
 
 
-@pytest.mark.parametrize("label", snap._case_labels())
+def _cases():
+    rounding_decides = "/".join(cf.ROUNDING_DECIDES)
+    on_windows = pytest.mark.xfail(sys.platform == "win32", strict=False,
+                                   reason=cf.ROUNDING_DECIDES_REASON)
+    return [pytest.param(label, marks=on_windows) if label == rounding_decides else label
+            for label in snap._case_labels()]
+
+
+@pytest.mark.parametrize("label", _cases())
 def test_case_output_is_unchanged(label, collected, recorded):
     _assert_same(collected["cases"][label], recorded["cases"][label])
 

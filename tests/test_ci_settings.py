@@ -13,9 +13,10 @@ they give.
 What is checked:
 1. The interval settings (method, number of draws, percentage, seed) keep
    their default values: the covariance method, 400 draws, 95 %, seed 0.
-2. With a fixed seed, the covariance band and the settings recorded with a fit
-   give the recorded numbers exactly, and the bootstrap interval gives them
-   within BOOTSTRAP_REL_TOL.  The same seed gives the same draws, another seed
+2. With a fixed seed, the settings recorded with a fit are the recorded ones
+   exactly, the covariance band gives the recorded numbers within
+   BAND_REL_TOL, and the bootstrap interval gives them within
+   BOOTSTRAP_REL_TOL.  The same seed gives the same draws, another seed
    others.  A covariance that cannot be used, or too few draws, gives no band.
    The expected values are recorded literals, not recomputed.  Calls go
    through the three adapters below, the only place that spells the settings
@@ -118,16 +119,24 @@ _TOTAL_CUSTOM = (
 )
 
 
+# How far a covariance-band number computed in the run may be from the recorded
+# one, as a fraction.  Another computer rounds the last digits differently;
+# changes of that size to the covariance move the band by about 2e-14.  One
+# draw fewer moves it by 9e-4, another seed by 8 to 11 %, another percentage
+# by 29 %, so each of those still fails.
+BAND_REL_TOL = 1e-4
+
+
 def test_total_fit_ci_default_settings_match_recorded_band():
     lo, hi = _total(_decay, _X, [1.0, 0.5], _COV)
-    assert np.array_equal(lo, _TOTAL_DEFAULT[0])
-    assert np.array_equal(hi, _TOTAL_DEFAULT[1])
+    assert lo == pytest.approx(_TOTAL_DEFAULT[0], rel=BAND_REL_TOL, abs=0)
+    assert hi == pytest.approx(_TOTAL_DEFAULT[1], rel=BAND_REL_TOL, abs=0)
 
 
 def test_total_fit_ci_custom_settings_match_recorded_band():
     lo, hi = _total(_decay, _X, [1.0, 0.5], _COV, n_draws=100, pct=90.0, seed=7)
-    assert np.array_equal(lo, _TOTAL_CUSTOM[0])
-    assert np.array_equal(hi, _TOTAL_CUSTOM[1])
+    assert lo == pytest.approx(_TOTAL_CUSTOM[0], rel=BAND_REL_TOL, abs=0)
+    assert hi == pytest.approx(_TOTAL_CUSTOM[1], rel=BAND_REL_TOL, abs=0)
 
 
 def test_total_fit_ci_seed_selects_the_draws():

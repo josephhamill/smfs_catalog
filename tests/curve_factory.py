@@ -76,6 +76,15 @@ VARIANTS = {
     "rising_two_rupture": Variant((350.0, 450.0), 0.5, break_fractions=(0.85, 0.93)),
 }
 
+# The one variant and rupture algorithm whose result depends on the computer:
+# rounding in the last digits of the deflection decides whether the first
+# segment of two_outer_events gets a Muggeo fit, and on Windows it gets none.
+# The tests that analyse this pair expect a failure on Windows and still run.
+ROUNDING_DECIDES = ("two_outer_events", "muggeo_segmented")
+ROUNDING_DECIDES_REASON = (
+    "two_outer_events with muggeo_segmented: rounding decides whether the first "
+    "segment gets a Muggeo fit, and on Windows it gets none")
+
 
 def _chain_table(l_c: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(extension, z, force) of one chain on a dense grid; z = x + F/k."""

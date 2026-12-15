@@ -143,11 +143,20 @@ def stage(curves, stage_root):
     build wants only the curves it chose.
     """
     for path in curves:
-        dest = os.path.join(stage_root, path.lstrip(os.sep))
+        dest = _mirrored(stage_root, path)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         if not os.path.lexists(dest):
             os.symlink(path, dest)
     return stage_root
+
+
+def _mirrored(stage_root, path):
+    """Where `path` goes in the staging tree: under `stage_root`, through the
+    same folders.  A Windows drive (C:) or network share (\\\\server\\share)
+    becomes a folder of its own, so every path lands inside the tree."""
+    drive, rest = os.path.splitdrive(path)
+    drive = drive.replace(":", "").strip("\\/")
+    return os.path.join(stage_root, drive, rest.lstrip("\\/"))
 
 
 # ── The chosen version's code ─────────────────────────────────────────────────

@@ -190,9 +190,14 @@ def test_staging_mirrors_each_path_and_copies_no_data(tmp_path):
     curve.write_bytes(b"\x00wave")
     stage_root = str(tmp_path / "stage")
     bc.stage({str(curve): "Adam"}, stage_root)
-    staged = os.path.join(stage_root, str(curve).lstrip(os.sep))
-    assert os.path.islink(staged)
-    assert os.path.realpath(staged) == os.path.realpath(str(curve))
+    staged = [os.path.join(folder, name)
+              for folder, _, names in os.walk(stage_root) for name in names]
+    assert len(staged) == 1, staged
+    assert os.path.islink(staged[0])
+    assert os.path.realpath(staged[0]) == os.path.realpath(str(curve))
+    # Inside the tree, through the curve's own folders, whatever its drive.
+    inside = os.path.relpath(staged[0], stage_root).split(os.sep)
+    assert inside[-4:] == ["afm", "Adam", "260318", "Image0682.ibw"], inside
 
 
 # ── The copied profiles, written in the version's form ────────────────────────
