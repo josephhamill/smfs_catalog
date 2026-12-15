@@ -107,7 +107,7 @@ def test_cluster_colours_come_from_the_palette():
     for path in sorted(pkg.glob("*.py")):
         if path.name == "style.py":
             continue
-        for n, line in enumerate(path.read_text().splitlines(), 1):
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"\bpg\.intColor\s*\(", line):
                 offenders.append(f"{path.name}:{n}  {line.strip()}")
 

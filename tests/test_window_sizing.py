@@ -48,7 +48,7 @@ _BOX_ONLY = ("addStretch", "addSpacing", "addLayout")
 
 misuse = []
 for path in PKG.glob("*.py"):
-    src = path.read_text()
+    src = path.read_text(encoding="utf-8")
     if "FlowLayout(" not in src:
         continue
     # Every local name bound to a FlowLayout in this file.
@@ -78,12 +78,12 @@ check(
 
 spin_names = set()
 for path in PKG.glob("*.py"):
-    src = path.read_text()
+    src = path.read_text(encoding="utf-8")
     spin_names |= set(re.findall(r"self\.(\w+)\s*=\s*Q(?:Double)?SpinBox\(", src))
 
 pinned = []
 for path in PKG.glob("*.py"):
-    src = path.read_text()
+    src = path.read_text(encoding="utf-8")
     for name in sorted(spin_names):
         for m in re.finditer(rf"self\.{re.escape(name)}\.setFixedWidth\((\d+)\)", src):
             line_no = src[:m.start()].count("\n") + 1

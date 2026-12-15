@@ -92,7 +92,7 @@ with _export.export_group(DB, "guard", [".csv", "_m.csv"], kind="guard_test") as
 manifest_path = g.path("_manifest.json")
 check("(c) a manifest is written without the caller asking", manifest_path.exists())
 
-man = json.loads(manifest_path.read_text())
+man = json.loads(manifest_path.read_text(encoding="utf-8"))
 check("(c) manifest names the kind of export", man.get("export") == "guard_test")
 check("(c) manifest lists the contributing files, deduped and sorted",
       man.get("files") == ["/data/a.ibw", "/data/b.ibw"], str(man.get("files")))
@@ -126,7 +126,7 @@ check("(c) blank/None paths are dropped, never written as empty entries",
       all(p for p in man["files"]))
 
 # The histogram convention is one shared format, not per-window.
-hist_lines = g.path(".csv").read_text().strip().splitlines()
+hist_lines = g.path(".csv").read_text(encoding="utf-8").strip().splitlines()
 check("(c) histograms use the shared bin_left/bin_right/count header",
       hist_lines[0] == "bin_left,bin_right,count", hist_lines[0])
 check("(c) histogram rows are (left, right, value)",
@@ -142,7 +142,7 @@ with _export.export_group(DB, "guard", [".csv", "_m.csv"], kind="guard_test") as
 check("(d) a second export with the same stem gets its own basename",
       g2.base != g.base, f"{g.base} vs {g2.base}")
 check("(d) the first export's files were not overwritten",
-      json.loads(g.path("_manifest.json").read_text())["n_files"] == 2)
+      json.loads(g.path("_manifest.json").read_text(encoding="utf-8"))["n_files"] == 2)
 check("(d) every file in a group shares one basename",
       all(n.startswith(g2.base) for n in
           [f"{g2.base}.csv", f"{g2.base}_m.csv"]))

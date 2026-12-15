@@ -59,7 +59,7 @@ PKG = Path(__file__).resolve().parent.parent / "smfs_catalog"
 # explains several) can't be mistaken for one being recorded.
 used_reasons: set[str] = set()
 for path in sorted(PKG.glob("*.py")):
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -160,13 +160,13 @@ for mod, needle in (
     ("base_2dh_window.py",      '"drops"'),
     ("event_summary_window.py", '"population_drops"'),
 ):
-    src = (PKG / mod).read_text()
+    src = (PKG / mod).read_text(encoding="utf-8")
     prov = src[src.index("def export_provenance"):]
     prov = prov[:prov.index("\n    def ", 1)]
     check(f"{mod}'s export_provenance carries the drop tally", needle in prov)
 
 # ── (h) freshness is derived, never stored ───────────────────────────────────
-schema_src = (PKG / "db.py").read_text()
+schema_src = (PKG / "db.py").read_text(encoding="utf-8")
 for banned in ("freshness ", "is_stale", "params_fresh"):
     check(f"no stored column named like {banned.strip()!r}",
           f"ALTER TABLE analysis_queue ADD COLUMN {banned}" not in schema_src)

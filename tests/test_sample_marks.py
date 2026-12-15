@@ -67,7 +67,7 @@ def test_no_window_builds_its_own_data_pen(path: Path):
     """Data traces are made by sample_marks.trace(), not pen by pen."""
     hits = [
         f"{path.name}:{i}  {line.strip()[:70]!r}"
-        for i, line in enumerate(path.read_text().splitlines(), 1)
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if DATA_PEN.search(line)
     ]
     assert not hits, (

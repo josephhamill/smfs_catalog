@@ -361,7 +361,7 @@ def test_the_scatter_reports_and_exports_its_correlation(tmp_path, monkeypatch):
 
     win._on_export_scatter()
     (manifest_path,) = out.glob("scatter_*_manifest.json")
-    manifest = json.loads(manifest_path.read_text())
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["slope"] == pytest.approx(win._fit.slope)
     assert manifest["ci_pct"] and "fit_ci_lo" in manifest["columns"]
 
@@ -424,7 +424,7 @@ def test_all_events_exports_one_file_naming_each_row(tmp_path, monkeypatch):
 
     win._on_export_scatter()
     (csv_path,) = out.glob("scatter_*_all_*.csv")
-    header, *rows = csv_path.read_text().strip().splitlines()
+    header, *rows = csv_path.read_text(encoding="utf-8").strip().splitlines()
     assert header.split(",")[1] == "hit"
     assert len(rows) == len(paths)
     win.close()
@@ -451,7 +451,7 @@ def test_exports_follow_the_axes(tmp_path, monkeypatch):
     win._on_export_x_hist()
 
     (scatter,) = out.glob("scatter_*_manifest.json")
-    manifest = json.loads(scatter.read_text())
+    manifest = json.loads(scatter.read_text(encoding="utf-8"))
     assert (manifest["x_variable"], manifest["y_variable"]) == ("seg_x_rupture_nm", _vars.TIME_KEY)
     assert list(out.glob("hist_seg_x_rupture_nm_*_manifest.json"))
     win.close()

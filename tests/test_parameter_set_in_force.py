@@ -153,7 +153,7 @@ def test_nothing_asks_a_different_question():
     import pathlib
     root = pathlib.Path(__file__).resolve().parent.parent / "smfs_catalog"
     for f in sorted(root.glob("*.py")):
-        src = f.read_text()
+        src = f.read_text(encoding="utf-8")
         assert "get_param_for(" not in src, (
             f"{f.name} resolves parameters for a named person — second rule")
         assert "owner_of_file(" not in src, (
