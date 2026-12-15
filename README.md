@@ -104,7 +104,9 @@ python -m pytest -q
 ```
 
 The suite is the specification: each test's docstring states the behaviour it
-protects.
+protects. [tests/README.md](tests/README.md) maps it file by file. GitHub runs
+it on every pull request, on Linux and Windows
+([.github/workflows/tests.yml](.github/workflows/tests.yml)).
 
 ## Built with
 
