@@ -7,27 +7,26 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Each file filter selects the files it says, and the dashboard scope selects the
-same files as the filter it becomes.
+Each file filter selects the files it says, and the dashboard scope selects
+the same files as the filter it is turned into.
 
-`FileFilter` (smfs_catalog/file_filter.py) holds the filter; a field left at
-None means "no constraint".  Its fields are the filter keywords of
-`db.list_files`:
+The catalog here holds three files: a (read and usable), b (the same bytes as
+a) and c (a file that could not be read as a curve).
 
-  directory, directories       under one folder / under each of several folders
-  curve_type, curve_types      one curve type / any of several
-  parse_ok                     True = only parsed files, False = only unparsed
-  quality                      the stored quality label
-  search                       comma-separated globs on the whole path
-  users, analytes, solvents, techniques, substrates, sample_preps, afm_units
-                               any of the listed values of that column
-  date_from, date_to           measured_date range, inclusive
-  k_min, k_max                 spring constant range (pN/nm), inclusive
-  usable                       True = no unusable_reason, False = has one
-  unique                       True = canonical copies only, False = redundant copies
-
-The db functions take it as `flt`; the dashboard scope becomes one with
-`scope_to_query`.
+What is checked:
+(a) the file list with no filter holds every file; asking for unique files
+    drops the copy; filters combine;
+(b) a folder filter returns the files under that folder, and none for
+    another folder;
+(c) the value lists the dashboard offers in its filters, each value with its
+    count of files, count only readable, usable, unique files, whatever the
+    filter asks for, and each list is narrowed by the other selections but
+    not by its own;
+(d) the list of measurement dates counts only readable files;
+(e) an empty filter adds no condition, and one list's own selection can be
+    left out of its count;
+(f) the dashboard scope selects the same files as its filter: not the copy,
+    not the unreadable file.
 """
 from pathlib import Path
 

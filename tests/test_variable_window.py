@@ -1,3 +1,15 @@
+"""The variable window: it shows one variable's values for the curves in scope,
+with that variable's bounds, which it edits.
+
+What is checked:
+(a) the stored bounds are shown even when no curve is in scope;
+(b) a lower bound above the upper bound is refused with a message, and
+    nothing is written;
+(c) a curve with no value, or a non-finite one, stays counted in scope and in
+    the export (with a blank value, failing the bounds), but is not plotted;
+(d) a dragged bound snaps to the precision of its quantity (whole numbers for
+    a count), so the line, the number boxes and the stored bound agree.
+"""
 import os
 import csv
 

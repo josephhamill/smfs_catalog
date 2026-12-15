@@ -7,29 +7,25 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: the piezo landmarks are measured FROM snap-off.
+The piezo landmarks (contact, onset, rupture) are reported as distances from
+snap-off, so the stage drifting between curves does not move them, and every
+window gets the same referenced number.
 
-Replaces test_variable_relative_snapoff.py, which guarded a display checkbox in
-one window.  The convention is now a property of the variable itself
-(variables.REFERENCED), so what needs guarding is different: that every consumer
-gets the referenced number without asking, that the raw stage positions are not
-offered beside them, and — the half that actually matters scientifically — that
-referencing removes a common-mode trend while leaving a real one alone.
-
-The contract under test:
-(a) variables.values() returns landmark - snap-off for the referenced keys, and
-    the raw stored number for snapoff_piezo_nm itself, which IS the drift.
-(b) a file missing either end has no value - None, never a distance computed
-    against a zero we do not have.  It must not raise.
-(c) the raw landmarks are not offered as variables, so a dropdown cannot show a
-    sum next to both its parts.  snapoff_piezo_nm still is.
-(d) NULL TEST: referencing must not manufacture a signal.  Data with a real
-    per-curve trend and NO common-mode drift comes back with its trend intact.
-(e) the drift that referencing removes is the one it claims to remove: a pure
-    common-mode wander, with the true distance held constant, comes back flat.
-(f) the queue table shows the same number the variable accessor does - one
-    routing, never two copies of it.
-(g) VariableStatsWindow plots the referenced values, with no mode to set.
+What is checked:
+(a) Each landmark variable is its distance from snap-off, the same for two
+    curves of the same geometry recorded 3000 nm apart; snap-off itself stays
+    the raw stage position, because it is the drift.
+(b) A curve with no snap-off has no distance (None), never the raw position in
+    its place.
+(c) The raw landmark positions are not offered as variables, nor are the
+    calibration intercepts; snap-off is.
+(d) Null test: on a stage that never moved, referencing changes nothing, and a
+    real trend hidden under a drifting stage survives referencing.
+(e) A constant distance on a drifting stage reads flat once referenced.
+(f) The queue shows the referenced landmarks, with the values the variables
+    return.
+(g) The variable window plots the referenced values with no mode to set, and
+    snap-off as raw stage positions.
 """
 import os
 import sys

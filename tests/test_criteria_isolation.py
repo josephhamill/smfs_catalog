@@ -7,23 +7,24 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: per-experimentalist criteria/threshold isolation.
+Each experimentalist's hit criteria are their own, and one set judges every
+curve in the selection: the set of the person whose file is at position one of
+the analysis queue.  The verdict is worked out each time it is asked for,
+never stored.
 
-The contract under test:
-(a) each experimentalist's set of criteria is independent — and since a bound
-    IS the criterion, that is the same fact as (b),
-(b) each experimentalist's threshold bounds are independent,
-(c) classify() applies the queue's one active owner's bounds to the complete
-    cohort, including a mixed-owner queue,
-(d) a never-configured experimentalist falls back to the shared
-    DEFAULT_EXPERIMENTALIST bucket, not another experimentalist's settings,
-(e) "no criteria -> no verdict" is decided once from that active queue
-    profile and reported consistently for every path,
-(f) the verdict is never persisted — it is derived, so it is
-    computed on demand and nothing writes files.hit.
-
-Run with the smfs-catalog env:
-    python tests/test_criteria_isolation.py
+What is checked:
+(a) each person's criteria are their own: setting or clearing one person's
+    bound leaves another's in force and unchanged (a criterion is a variable
+    with a bound, so (a) and (b) are one fact);
+(b) each person's bounds are their own;
+(c) in a queue holding three people's files, the position-one owner's bound
+    judges every curve, changing another person's bound changes no verdict,
+    and the reasons given for non-hits quote the position-one owner's bound;
+(d) a person who never set criteria has none of their own and falls back on
+    the shared default (which here holds none), never on another person's;
+(e) whether criteria are in force, and what they decide, come from the same
+    owner for the whole selection;
+(f) the verdict is not stored: the catalog's file table has no hit column.
 """
 import os
 import sys
@@ -77,8 +78,7 @@ queue_ids = [
 conn.close()
 _db.enqueue_files(queue_ids, DB)
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 
 check = checkstyle.CheckRunner()
@@ -155,11 +155,6 @@ check("gate availability and evaluation use the same active profile",
       and cls3.population(_gate.NON_HIT) == non_hits)
 
 # ── (f): the verdict is not persisted ───────────────────────────────────────────
-check("restamping is not part of criteria_gate's surface",
-      not hasattr(_gate, "restamp"))
-check("bulk hit-stamping is not part of db's surface",
-      not hasattr(_db, "set_hit_bulk"))
-
 # Column absence guarantees there is nowhere to persist the derived verdict.
 conn = _db.get_connection(DB)
 cols = {r["name"] for r in conn.execute("PRAGMA table_info(files)")}

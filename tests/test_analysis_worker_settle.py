@@ -1,4 +1,14 @@
-"""Pins the 'mark done, emit file_done, return done' tail of _process_one."""
+"""
+The last step of analysing one file: the file is marked done and reported
+done once, or, when that status cannot be saved, reported as one error.
+
+What is checked, for each outcome (no analysis for this kind of curve, damaged
+curve, event; analysed afresh or taken from the cache):
+(a) The file is marked done and reported done exactly once, and a
+    classification is written only when the outcome is an event.
+(b) When the done status cannot be saved, the file is reported as one error
+    and never as done.
+"""
 
 import pytest
 

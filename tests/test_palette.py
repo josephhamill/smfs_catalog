@@ -7,31 +7,31 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test for smfs_catalog/style.py's palettes.
+The app's colours stay distinguishable, also to a colour-blind reader, and
+each keeps one meaning.
 
-WHY THIS EXISTS.  The palette this replaced carried a comment stating it had
-been "re-checked for this use: worst-pair CVD ΔE 14.8 (protan/deutan/tritan)".
-In fact its orange/green pair is **3.2** under protanopia — the claim looks
-like it was read off deutan (15.6) or tritan (33.9) and never off the one that
-failed.  Nothing caught it, because a colour claim in a comment is exactly the
-kind of thing nobody re-derives.  Same failure shape as the force-sign
-comment, and the same remedy: assert the property, not the prose.
+The tests recompute separation, contrast and lightness from the colour values
+in smfs_catalog/style.py on every run, so a colour edited there is judged at
+once by how it looks. None of them reads source text. The colour-blindness
+maths (OKLab ΔE ×100, with the Machado-Oliveira-Fernandes (2009) transforms at
+severity 1.0) is a Python port of a reference validator. Every pair of colours
+in a palette is checked, not only neighbours, because all of them can be drawn
+on one plot.
 
-So: these checks recompute the palette's colour-blindness separation, contrast
-and lightness from the hex values themselves, every run.  Edit a hex in
-style.py and this tells you immediately whether it still works, instead of a
-colleague discovering two of your ROIs are the same colour to them.
-
-The maths is the data-viz reference validator's, ported to Python (that
-implementation is JavaScript, and this machine has no Node): OKLab ΔE ×100 with
-Machado-Oliveira-Fernandes (2009) severity-1.0 CVD transforms.  The port is
-checked against the reference's own published numbers in
-test_validator_matches_reference_numbers, so a silent drift in the maths fails
-too — a validator nobody validates is just a second thing to be wrong.
-
-Pairlist is ALL PAIRS, not adjacent: every colour in these palettes is drawn
-simultaneously on one plot (several ROIs on one curve, several fit components
-on one histogram), so any two of them can end up side by side.
+What is checked:
+(a) the port reproduces the reference validator's published numbers;
+(b) the palettes the app uses: any two colours can be told apart with normal
+    and with colour-blind vision; none is too light, too dark or too grey;
+    line colours stand out on the white plot; the landmark colours drawn
+    together separate; data is drawn in uncoloured black or grey, so a
+    coloured line is always a model; status colours and the reference colour are never series
+    colours; the 2DH intensity ramp is grey and stops short of the black that
+    means over-exposed; the PCA loading map runs blue-white-red around zero;
+(c) the right-most ROI on a curve always gets the same colour, the segments
+    of an ROI darken towards the last one, and a palette that runs out
+    repeats its colours with a dashed line instead of inventing a new colour;
+(d) math symbols (l_p, l_c, F*, σ) are typeset in plot labels, and a label
+    with no math in it is left as plain text.
 """
 
 from __future__ import annotations

@@ -7,33 +7,19 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: the per-connection PRAGMAs get_connection must set.
+Every connection the app opens to the catalog has the three SQLite settings
+that keep the catalog fast and consistent.  SQLite forgets two of them with
+each new connection, so the app must set them every time it connects.
 
-Two PRAGMAs are per-connection in SQLite — they are NOT stored in the database
-file header and reset to their defaults on every new connection, unlike
-journal_mode=WAL which initialise() sets once and which persists.  So both have
-to be re-issued by get_connection, and a refactor that "tidies" either one out
-of the hot path would silently revert it with no error anywhere.
-
-The contract under test:
-(a) journal_mode is WAL — persistent, set by initialise(), and the precondition
-    that makes (b) safe.
-(b) synchronous is NORMAL (1), not FULL (2).  FULL forces a platter flush on
-    every commit, which dominates the cost of a scan.  NORMAL is durable
-    against an application crash in WAL
-    mode; only an OS crash or power cut can lose recent transactions, and this
-    is a re-runnable catalogue scan.
-(c) foreign_keys is ON — the pre-existing per-connection PRAGMA, asserted here
-    so it is covered by the same guard rather than only by whatever happens to
-    depend on it.
-(d) all three hold on a SECOND, independently-opened connection.  This is the
-    real point: a per-connection PRAGMA set once by accident (e.g. only inside
-    initialise()) would satisfy (a)-(c) on the first connection and silently
-    fail on every subsequent one — which is every connection the app actually
-    uses.
-
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_db_pragmas.py
+What is checked:
+(a) journal_mode is WAL (a write-ahead log), which is stored in the catalog
+    file and makes (b) safe;
+(b) synchronous is NORMAL, not FULL: a save does not wait for the disk each
+    time, which keeps a scan fast; with WAL, only a system crash or power cut
+    can lose the last few saves, and a scan can be run again;
+(c) foreign_keys is ON, so a stored result cannot point at a file that is not
+    in the catalog;
+(d) all three hold on a second, separately opened connection too.
 """
 import os
 import sys
@@ -45,8 +31,7 @@ import tmpdirs                                              # noqa: E402
 
 from smfs_catalog import db as _db
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 
 check = checkstyle.CheckRunner()

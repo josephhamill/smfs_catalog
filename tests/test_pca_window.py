@@ -1,4 +1,18 @@
-"""Focused contracts for PCA calculation and loading-map coordinates."""
+"""The PCA window: principal component analysis of the curves' 2D histograms,
+and loading maps that always show the whole histogram grid.
+
+What is checked:
+(a) each curve's histogram is scaled to the same total before the PCA, so a
+    curve with more points does not weigh more, and duplicating the set of
+    curves changes nothing;
+(b) the scores equal those of the textbook calculation (standardise each bin,
+    then a singular value decomposition), the number of components is
+    limited by the bins that hold data, a set with no data is refused, and
+    the export records the solver used;
+(c) each loading map covers exactly the histogram grid, and returns to it
+    after a zoom when the plot or the window is resized; shrinking the window
+    clips no plot.
+"""
 
 from __future__ import annotations
 

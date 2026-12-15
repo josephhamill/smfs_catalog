@@ -1,4 +1,21 @@
-"""Terminal-state and transient-data regression tests for AnalysisWorker."""
+"""
+The background analysis worker: each file it analyses ends in exactly one
+outcome, and stepping through the queue moves one file at a time.
+
+What is checked:
+(a) A file whose data cannot be reached stays pending and is reported as
+    unavailable, not classified.
+(b) A failed analysis, or a failed save of its classification, is one error,
+    saved in the file's status and never also reported as done.
+(c) A damaged curve, or a kind of curve with no analysis yet (force clamp,
+    held trace), is marked done with no classification written, and stays in
+    the queue so it can still be stepped to and plotted.
+(d) Stop ends a long throttle wait (the pause that slows the worker) within
+    half a second.
+(e) Stepping from a file that has left the queue moves one place; stepping
+    back from the first file stays put; with no remembered position, a step
+    back goes to the last file and a step forward to the first.
+"""
 
 import threading
 import time

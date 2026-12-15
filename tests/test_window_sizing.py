@@ -7,44 +7,23 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: a window is bound BY the screen, it does not define its own
-size.
+Every window opens inside the screen it lands on, whatever the screen.
 
-WHAT WENT WRONG.  Every window opened with a hard-coded `self.resize(W, H)`,
-chosen on a large monitor.  That is only half a size request, and it was the
-half that does not win: Qt will not shrink a window below its layout's
-`minimumSizeHint()`, which is computed bottom-up from the children.  So a
-control strip built as one non-wrapping QHBoxLayout silently over-ruled the
-resize:
+What is checked:
+(a) no window module calls resize() with a literal size: windows open through
+    qt_utils.fit_on_screen(), which shrinks the size to the screen's free
+    area, so a window never opens larger than the screen;
+(b) no FlowLayout (a row of controls that wraps) is sent addStretch,
+    addSpacing or addLayout, which it does not have: the window would fail to
+    open;
+(b2) no spin box is pinned to a pixel width, which clips its digits on a
+    screen with another font size or scaling;
+(c) the dashboard, decomposition, ROI, Explore Events (empty, and with long
+    readouts) and Hit criteria windows can be made no wider than 1440 px and
+    no taller than 900 px, so they fit a laptop screen with a taskbar.
 
-    decomposition_window   asked 900 px, minimum was 2054 px
-    event_summary_window   asked 1100 px, minimum was 1822 px
-    dashboard_window       asked 1400 px, minimum was 1503 px
-
-On a 1920x1080 screen those open with their right-hand buttons off the edge and
-their bottom row under the taskbar.  `setFixedWidth` made it worse — it is an
-absolute veto that removes Qt's ability to negotiate at all.
-
-THE CONTRACT, in three parts:
-
-(a) No window module calls `resize()` with a literal size.  `fit_on_screen()`
-    clamps to the available geometry (which already excludes the panel), so the
-    opening size can never exceed the screen it lands on.
-
-(b) A FlowLayout is never sent a QBoxLayout-only method.  `QLayout` has no
-    `addStretch`, `addSpacing` or `addLayout`; sending one raises AttributeError
-    at window-construction time, which means the window simply does not open.
-    This check exists because that mistake was made twice during the conversion
-    itself — `addStretch()` at the end of a converted row is the easy one to
-    miss, because it sits far below the line that changed.
-
-(c) The windows that can be built headlessly stay under a laptop's width.
-    1440 px is the bound: it leaves a 1920 px screen comfortable and still fits
-    the 1600 px-wide machines in the lab.  This is the check that would have
-    caught the original defect; (a) and (b) only protect the mechanism.
-
-Run with the smfs-catalog env, from the repo root:
-    python -m pytest tests/test_window_sizing.py -q
+(a), (b) and (b2) read the source of the app's modules, so they cover the
+windows a test cannot open; (c) opens the windows that can be.
 """
 import os
 import re

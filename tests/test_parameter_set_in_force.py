@@ -7,29 +7,30 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-ONE parameter set, fetched in ONE read, from the ONE place that decides whose.
+One parameter set is in force at a time: the set of the experimentalist whose
+file is at position one of the analysis queue.  The batch analysis and every
+window compute with that whole set, never with a mix of two people's values,
+and not with the set of whoever owns the curve on screen.
 
-The failure this pins down with the app open:
+What is checked:
+(a) position one decides: adding a file at the bottom of the queue changes
+    nothing, and a queue that starts with another person's file puts that
+    person's set in force;
+(b) the set read for analysis holds every parameter, all from that person,
+    none from another;
+(c) the parameters the event finder uses, and those the analysis uses
+    (including the key its stored results are filed under), come from that
+    set alone;
+(d) changing any of five event-finder parameters changes the signature a
+    stored result is matched on, so a result made with other values is not
+    reused.
 
-  * The analysis queue held Dylan's files; an ROI window was open on one of
-    Anastasiia's curves.
-  * display_roi took its nine on-screen knobs from the curve's owner and its
-    other seven parameters (baseline anchor, cutoff, turnaround trim, var
-    window, snap-off threshold, invOLS window) through db.get_param, which
-    resolves via the queue.
-  * The resulting parameter set was half of each — a combination neither
-    person had chosen — and it decided where the search band went.  The ROI
-    window said "no ROI found" while the raw-curve window, running entirely
-    on the queue's set, drew two ROIs on the same curve at the same moment.
-
-Cause: 8473c92 removed the settings-table mirror (correctly) and repointed
-every read at the queue, without noticing that a window whose knobs were
-loaded from a different source now disagreed with it.
-
-The rule, as the user states it: **nobody owns the queue; the file
-at position one of it decides which parameter set is used** — for the batch
-worker and for every window alike.  Clear the queue, add, delete, restart:
-recheck.  Otherwise one answer.  There is no per-curve resolution.
+One test, test_nothing_asks_a_different_question, reads the app's source
+instead of running it: it fails if any part of the app looks up parameters
+for a named person or for the curve on screen.  It guards the owner's rule
+that no parameter is hidden: one parameter set is in force, decided by the
+file at position one of the analysis queue, and every window computes with
+the set it shows.
 """
 
 import json

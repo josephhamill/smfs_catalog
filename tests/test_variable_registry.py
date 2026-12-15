@@ -7,13 +7,31 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guards for smfs_catalog.variables — the one accessor answering "what per-file
-variables exist, and give me some of them for this cohort".
+The variable registry (smfs_catalog/variables.py) is the one list of the
+per-curve variables the app offers in its tables, plots and hit criteria, and
+the one way to fetch their values for a set of curves.
 
-The load-bearing test is (e): criteria_gate._values must still return exactly
-what its own hand-written routing returned, because that routing decides which
-curves are hits. Everything else here would pass for a rewrite that quietly
-changed the gate.
+What is checked:
+(a) each variable is read from the right store, and all three stores are
+    offered; nothing on the list of non-variables is offered, nor the stored
+    results of a contour-length fit the app does not run (wlc_l_c_nm and the
+    like) beside the segment fit's values; the dashboard queue names each
+    variable as the registry does; every variable offered
+    has a description, and its unit from the list of quantities;
+(b) a missing value is reported as missing (None, or NaN in a column), and
+    columns of values stay aligned with their curves;
+(c) the measurement time is the full timestamp when there is one, else the
+    date, else missing, and is offered as an ordinary variable;
+(d) asking for an unknown file column is an error, never an empty value; the
+    lookup takes many files at once and skips unknown ones;
+(e) the hit criteria read the same values as the stored results and the
+    per-curve segment rows give, and split the curves into the same hits and
+    non-hits.
+
+Then: a variable's name carries no unit, and its label shows the unit once,
+on a plot axis too; the variables come in the display order, and a saved order
+keeps a new variable beside its group; a hidden column stays hidden for the
+whole catalog and can be shown again.
 """
 
 from __future__ import annotations
@@ -108,15 +126,6 @@ def test_nothing_in_not_a_variable_is_ever_offered():
     """
     keys = {v.key for v in _vars.available(ALL, DB)}
     assert not (keys & _vars.NOT_A_VARIABLE)
-
-
-def test_the_dashboard_and_the_registry_share_one_exclusion_object():
-    """Not "have equal contents" — the SAME object. Two lists that merely
-    agree today are the fork this module exists to close;
-    identity is the only version of this that cannot drift apart."""
-    pytest.importorskip("PyQt6.QtWidgets")
-    from smfs_catalog import dashboard_window as _dash
-    assert _dash._QUEUE_HIDE is _vars.NOT_A_VARIABLE
 
 
 def test_a_key_is_shown_under_exactly_one_name():

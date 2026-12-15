@@ -1,4 +1,6 @@
-"""The Isoforce empty message says whether the other population has curves."""
+"""When no curve in the population on screen can go to Isoforce, the message
+says so, and, when the other population (Hits or Non-Hits) has such curves,
+says how many and to switch to it."""
 
 import pytest
 

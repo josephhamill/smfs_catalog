@@ -1,4 +1,18 @@
-"""Focused contracts for the non-event audit browser."""
+"""The Non-events window: it pages through the analysed curves classed as
+non-events, one at a time, and adds up their deflection histograms.
+
+What is checked:
+(a) it lists only curves classed as non-events, and loads only the curve on
+    screen;
+(b) with no non-events its buttons are disabled and it says so; a curve that
+    cannot be loaded shows the load error, not an empty plot;
+(c) it refuses to open for any class other than non-events;
+(d) a curve shown for the first time has its deflection histogram computed,
+    stored in the catalog and added to the total; paging back to it does not
+    add it twice;
+(e) a curve whose histogram is already stored uses the stored one and is not
+    binned again.
+"""
 
 from __future__ import annotations
 

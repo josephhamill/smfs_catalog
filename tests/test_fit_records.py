@@ -7,12 +7,17 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-A saved fit is stored in full and read back unchanged.
+A saved fit, either peaks fitted to one variable's distribution or a Gaussian
+mixture model (GMM) fitted to two variables, is stored in full in the catalog
+and read back unchanged.
 
-A fit is saved as one `DistFitRecord` or `GmmFitRecord`
-(smfs_catalog/fit_records.py).  These tests save through the two adapters
-below, read every column back, and check that the saved-fit history returns the
-same rows.
+What is checked:
+(a) a distribution fit saves every field and the time it was made, with or
+    without an experimentalist;
+(b) a mixture-model fit saves every field, with its settings ("{}" when none
+    are given) and its experimentalist;
+(c) the saved-fit history of one variable, or of one pair of variables,
+    returns exactly the rows saved for it, and none saved for another.
 """
 import json
 import sqlite3

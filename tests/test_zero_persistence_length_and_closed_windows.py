@@ -1,13 +1,21 @@
-"""b7 hardening.
+"""Two cases that must not crash the app: a stored fit with a persistence
+length of zero, and a dashboard child window destroyed while being updated.
 
-(i) A stored wlc/bwlc segment with l_p == 0.0 makes `kT / l_p` raise
-ZeroDivisionError inside ChainFit.x_at_force. Before PR (b) that gave "anchor
-undefined" (the curve is dropped); it must still. `_fit_drop_reason` is not
-involved: it still accepts such a fit.
+The second guards the rule that errors are shown: a failure reaches the
+screen and the crash log, and never looks like an empty result.
 
-(ii) The dashboard's two child-window handlers must not call windowTitle()
-inside the except block: a deleted child's windowTitle() raises RuntimeError,
-which would escape the handler. The title is read before the try.
+What is checked:
+(i) for a WLC or WLC (Bouchiat) fit with persistence length 0, the extension
+    at a given force is undefined, so its F* alignment anchor is undefined
+    and the curve is left out of the histogram, like any curve with no
+    anchor; such a fit is not given a drop reason of its own;
+(ii) when a child window fails as the dashboard sends it the new scope or
+    curves, and is destroyed by the failure, the dashboard still names it in
+    the message and goes on to the next child.
+    test_window_title_not_called_inside_except_handler reads the source of
+    the dashboard: the child's title must be read before its error handler,
+    because asking a destroyed window for its title raises, and a handler
+    that raised while reporting would hide the error.
 """
 from __future__ import annotations
 

@@ -7,44 +7,33 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: distribution-fit confidence intervals are bootstrapped over the
-raw values, never read off curve_fit's covariance.
+The confidence intervals of a distribution fit are bootstrapped from the
+values themselves (each draw resamples the values and fits again), not read
+off the least-squares covariance.
 
-THE DEFECT.  The fit is least squares on ~20 histogram HEIGHTS.  Nothing in that
-objective records how many curves are behind each bar, so the covariance cannot
-know the sample size, and a symmetric +/- 1.96 sigma interval on a bounded
-parameter walks straight out of the possible range.  On a live
-catalogue: a Gaussian width of 72.5 nm with a 95 % interval of [-21.4, 166.3],
-and a mixing fraction -- a proportion -- reported as [-0.14, 0.86].  The worst
-case was the LARGEST cohort (9,071 curves, fraction [-3.11, +4.88]): sample size
-does not rescue a flat objective.
+The fit is least squares on about 20 histogram bar heights, which carry no
+record of how many curves are behind each bar, so the covariance does not
+know the sample size, and its symmetric interval can leave the possible range:
+a negative width, or a mixing fraction outside 0 to 1.  This file checks rules,
+not any population's numbers.
 
-NOTE ON NUMBERS.  This file pins RULES and INVARIANTS, not any cohort's
-measurements.  How wide a given interval comes out depends on the data; what
-must always hold is that it cannot leave the possible range, that it is built
-from refits rather than from a covariance, and that draws which fail to converge
-are counted rather than dropped.
-
-WHAT IS PINNED HERE:
-
- (a) THE HEADLINE, as a comparison: on data where the covariance interval puts a
-     Gaussian width below zero, the bootstrap does not.  Without this the file
-     would only prove the new code is self-consistent.
- (b) THE INVARIANTS, on ordinary data: no negative widths, every mixing fraction
-     inside [0, 1].  These hold by construction (bounds apply to every refit,
-     fractions are computed per draw) and must keep holding.
- (c) NULL TEST -- where the fit is well determined, the bootstrap agrees with
-     the covariance.  A method that always disagreed would be just as wrong.
- (d) The estimator checked against a PROPERTY rather than against itself:
-     interval width falls roughly as 1/sqrt(n).
- (e) LABEL SWITCHING -- every draw is ordered left-to-right before percentiles
-     are taken, so "Peak 2" means the same component in every draw.
- (f) Failed draws are COUNTED, and too few converged returns None rather than
-     falling back to the covariance behind the same label.
- (g) Cancellation is honoured and recorded.
- (h) The manifest names the method that actually ran -- and the covariance
-     default still describes the covariance, so mean_curve_window's band (which
-     genuinely uses it) is not mislabelled by this change.
+What is checked:
+(a) On one fixed data set, the covariance interval puts a Gaussian width below
+    zero and the bootstrap interval does not.
+(b) On ordinary data, widths stay positive and mixing fractions stay within
+    0 to 1.
+(c) Where the fit is well determined, the bootstrap and the covariance agree.
+(d) The interval narrows roughly as 1/sqrt(n).
+(e) Each draw's peaks are put in order left to right before the percentiles
+    are taken, so "Peak 2" is the same peak in every draw.
+(f) Draws that fail to converge are counted; when none converge there is no
+    interval, never the covariance one in its place.
+(g) Cancelling stops the draws and is recorded; cancelled too early, there is
+    no interval.
+(h) The same seed gives the same interval; the record saved with the fit names
+    the method that ran and still carries the covariance; the default record
+    still names the covariance method, which the mean-curve window's band
+    uses.
 """
 
 from __future__ import annotations

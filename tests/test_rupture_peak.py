@@ -7,27 +7,20 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard: there is exactly ONE definition of a rupture's force peak.
+A rupture's force peak has one definition, roi_events.ramp_force_peak: the
+highest force on the ramp between the previous rupture's fall and this
+rupture's rise.
 
-If segmentation happens and a fit happens, the same function must do it. Two
-answers to "where is this rupture and how strong is it" means the number that
-reaches a figure is whichever code path ran last — which is not a thing that can
-be allowed to happen to data that goes into papers.
-
-`roi_events.ramp_force_peak` is that one definition. This file pins:
-
-  1. its semantics (absolute index, degenerate windows → None);
-  2. that it is robust on the signal it is contracted to receive;
-  3. THE BUG IT WAS EXTRACTED TO KILL — that a window bounded by d1 ARGMAX
-     indices (the unclamped bounds) picks a peak
-     belonging to the PREVIOUS rupture on an inverted pair, while a window
-     bounded by the d1 EDGES (what fit_segments has always used, and what the
-     fitter uses) picks the right one;
-  4. that every caller agrees, by construction, because
-     they call the same function on the same bounds.
-
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_rupture_peak.py
+What is checked:
+(a) It returns an index into the whole force curve, cuts a window that runs
+    past the curve to the curve, and gives None for an empty or inverted
+    window.
+(b) On a strong rupture followed by a weak one, these bounds find the weak
+    rupture's own peak, while a window between the two ruptures' d1 maxima
+    would take a higher force from the strong rupture's drop.
+(c) A peak on the window's right edge is flagged, because the real peak may
+    lie past it and the force be under-reported; a peak inside the window is
+    not.
 """
 import sys
 from pathlib import Path

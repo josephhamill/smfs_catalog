@@ -6,7 +6,24 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""The chain models beyond Marko-Siggia recover what they were given."""
+"""
+The chain models other than Marko-Siggia WLC (Bouchiat WLC, extensible WLC,
+FJC, extensible FJC): their fits recover the parameters a curve was made with,
+and a segment keeps its model wherever it goes.
+
+What is checked:
+(a) Each model, fitted to a noisy curve made from known parameters (forces up
+    to about 500 pN), recovers them within 5 %, each with an error bar.
+(b) For each model, extension computed from force and force computed from
+    extension agree.
+(c) A segment gives back its own model and parameters, and no fit when a
+    parameter is missing; its model, b and k, with their errors, survive
+    saving and reading back.
+(d) A stored segment with no model named reads as Marko-Siggia.
+(e) The normalized 2DH leaves out curves fitted with another model, as it
+    leaves out curves with no fit.
+(f) The b and k columns each have their error column.
+"""
 
 from __future__ import annotations
 

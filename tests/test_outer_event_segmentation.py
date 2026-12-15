@@ -1,3 +1,18 @@
+"""
+Outer events, the segments inside them, and which segment is reported.
+
+What is checked:
+(a) The outer-event search marks where an event starts and ends; a crossing
+    with no return to the baseline is not an event.
+(b) An inner threshold splits one outer event into two segments; with no
+    inner crossing it stays one.
+(c) The reported segment is the last, the second-to-last, or the one the user
+    picked; an event with one segment reports that one; an unknown choice is
+    refused.
+(d) A segment the user picked survives a parameter change that leaves the
+    event's geometry the same; when the geometry changes, the pick is dropped
+    and the event is marked for review.
+"""
 from types import SimpleNamespace
 
 import numpy as np

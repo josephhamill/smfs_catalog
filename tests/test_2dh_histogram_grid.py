@@ -7,13 +7,22 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-The 2DH histograms count correctly on their grid, and a grid keeps the same key
-in the cache.
+The 2DH histograms count correctly on their grid, and each grid keeps the
+same key in the histogram cache.
 
-HistGrid holds the bins and the ranges.  The cache key strings are recorded
-literals: if one changes, every cached histogram is computed again.  The
-histograms are small arrays checked by hand.  Both go through the adapters
+A grid (HistGrid) holds the bins and the ranges.  The cache key strings are
+recorded literals: if one changes, every cached histogram is computed again.
+The histograms are small arrays checked by hand.  Both go through the adapters
 below, the only place that spells out how a HistGrid is built.
+
+What is checked:
+(a) The cache key of a physical and of a normalized 2DH grid, character for
+    character.
+(b) The counts of a physical and of a normalized histogram on a small grid.
+(c) A curve with no anchor, including one whose fit has l_p = 0 and so gives
+    no F* anchor, gets no histogram and is left out.
+(d) A window builds its grid from its own bins and ranges, extension and
+    force each in its place.
 """
 import numpy as np
 import pytest

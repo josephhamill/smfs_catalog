@@ -1,4 +1,9 @@
-"""ROI/segment export rows carry each segment's stored fit outcome."""
+"""The ROI/segment export carries each segment's fit outcome (fitted, review,
+no fit) and its reason, as stored in the catalog.
+
+What is checked: rows built from stored events keep each segment's outcome
+and reason, and the export's columns include both.
+"""
 
 import json
 

@@ -7,21 +7,35 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: the window handlers that used to swallow errors now show them.
+When window code catches an error, it shows the error on that window and logs
+it, then carries on with its usual fallback.
 
-WHY THIS EXISTS.  PR (b) / D1: a broad `except Exception: return` in a window
-made a failure look like an empty state ("No curve", "nothing stale", "no
-existing values").  Each site now binds the exception and calls
-`report_handled(<the window's own setter>, <context>, exc)`, which logs the
-traceback and shows "<context> failed: <Name>: <msg>", then carries on as
-before.  Windows are not constructed in most tests (see
-test_names_are_imported.py), so the first half of this file reads the source:
-for each (module, function, which try) it finds the handler and checks it.
-The second half drives a few of the handlers on a stand-in `self` (no
-QApplication) by forcing the failing dependency to raise.
+This guards the rule that errors are shown: a failure reaches the screen and
+the crash log, and never looks like an empty result ("No curve", "nothing
+stale", "no existing values"). Each handler passes the error to
+report_handled, which logs it and shows "<action> failed: <error type>:
+<message>" on the window's own label or title.
 
-Context wording is NOT asserted (the plan does not fix it), except that the
-dashboard's two child-window handlers name the child's title.
+The first half reads the source of each listed error handler, because most of
+these windows need a display, a catalog and curve files to open. It checks:
+(a) each handler keeps the error and gives it to report_handled, with the
+    window's own label or title;
+(b) each keeps its fallback (clear the plot, return an empty value, ...);
+(c) the dashboard's handlers for its child windows name the child, with the
+    title read before the handler, because a destroyed child raises when
+    asked for it;
+(d) the ROI window's curve-load handler catches every error, not only load
+    errors, and its redraw handler reports instead of printing to the
+    terminal; the bulk metadata dialog logs a failed lookup of existing
+    values and says so in the box.
+The second half runs some handlers on a stand-in window with the failing part
+made to raise, and checks the message is shown and the fallback taken:
+(e) the dashboard's freshness check, the decomposition window's curve load,
+    the profile lookup in the decomposition and ROI windows, Explore Events'
+    lookup of the curves' experimentalist, and a child window that fails to
+    take the new scope while the next child still gets it.
+The wording of the action is not checked, except that it names the child
+window.
 """
 
 from __future__ import annotations

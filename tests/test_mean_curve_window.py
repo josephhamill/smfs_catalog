@@ -1,4 +1,14 @@
-"""Focused contracts for mean-curve coordinates and trace overlays."""
+"""The mean-curve window: its points sit at the centres of the histogram bins,
+an overlaid curve is drawn as recorded and keeps its colour, and the export
+records the controls used.
+
+What is checked:
+(a) the mean curve is placed at the bin centres;
+(b) ticking a curve overlays its own points in the order they were recorded;
+    unticked and ticked again, it gets back the same colour and line style;
+(c) moving the WLC fit region discards the old fit, and the export records
+    the fit region, the corner mask position and the ridge estimator.
+"""
 
 from __future__ import annotations
 

@@ -7,38 +7,30 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: per-user analysis-setting isolation.
+Each experimentalist's analysis settings are their own.  The set in force is
+that of the person whose file is at position one of the analysis queue, and
+the windows show and save that person's values: never those of the person who
+owns the curve on screen, nor those of the person shown before.
 
-This bug has recurred three times ("changing Anastasiia's settings changes
-Alexandre's"), so keep this runnable and green.  Root cause each time: a code
-path that froze the profile key at window construction (or never passed one),
-so every user collapsed onto the shared default bucket while the windows
-loaded from the global last-writer-wins settings table.
+These tests open the ROI and decomposition windows and change settings in
+them.
 
-The contract under test — ONE parameter set is in force, and the file at
-POSITION ONE OF THE ANALYSIS QUEUE decides whose it is (this
-rules out "profile follows the curve on screen", which is a SECOND way of
-deciding the same thing and lets one computation be assembled from two
-people's profiles — see db.active_param_owner):
-(a) each user's profile row holds their own values,
-(b) widgets switch when the QUEUE changes whose set is in force — not when the
-    playhead crosses to a curve owned by somebody else,
-(b2) adding a file to the BOTTOM of a populated queue changes nothing, because
-    row one is unchanged,
-(c) changing one user's knobs never changes another's profile,
-(d) partial profiles (e.g. only 2DH grid keys) are backfilled without
-    clobbering existing keys,
-(e) the parameter set is never mirrored into the catalog-wide settings table,
-(f) a NEVER-BEFORE-SEEN experimentalist (zero profile row, not even a
-    partial one) seeds from the shared __default__ bucket, not from
-    whatever the previously-displayed owner left sitting in the settings
-    table / widgets — `if profile:` guards around a
-    `get_experimentalist_profile()` call that returns None for a genuinely
-    missing row skipped the load entirely, so the seed-write right after it
-    saved the PREVIOUS owner's stale values under the new person's name.
-
-Run with the smfs-catalog env:
-    python tests/test_profile_isolation.py
+What is checked:
+(a) changing one person's settings in a window leaves another person's
+    unchanged, and each person's set holds their own values;
+(b) a window shows another person's values when the queue changes whose set
+    is in force, and the first person's again when it changes back;
+(c) opening a new window rewrites no one's settings;
+(d) a person with only some settings stored (2DH settings only) gets the
+    missing ones filled in without losing theirs;
+(e) adding a file at the bottom of the queue does not change whose set is in
+    force, and an empty queue puts the default set in force;
+(f) settings are never copied into the settings table shared by the whole
+    catalog;
+(g) a person never seen before starts from the shared default, not from the
+    values of the person shown before;
+(h) two saves of different settings to one person's set, each made without
+    seeing the other, both keep their values.
 """
 import json
 import os
@@ -98,8 +90,7 @@ def use(path):
     _db.enqueue_files([_db.get_file_id(path, DB)], DB)
 
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 
 check = checkstyle.CheckRunner()

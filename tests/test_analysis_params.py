@@ -1,4 +1,25 @@
-"""Architecture guards for the one-snapshot analysis-parameter contract."""
+"""
+The analysis parameters form one set: the set shown on screen is the set every
+computation uses.
+
+What is checked:
+(a) Each parameter is declared once, and that declaration gives its name, its
+    default value, and how it is saved and read back.
+(b) A stored profile that holds only the outer ROI threshold gives the inner
+    threshold the same value, and the inner threshold is never above the
+    outer one.
+(c) A new catalog starts with the declared ROI threshold defaults.
+(d) A parameter set never changes in place, and changing any parameter gives
+    a new revision, so the app can tell that the set has changed.
+(e) Two tests read the app's source code instead of running it:
+    test_retired_parameter_access_paths_cannot_return checks that the retired
+    ways of reading a parameter appear nowhere in the app, and
+    test_numerical_core_does_not_load_parameters_from_storage checks that the
+    filtering, detection and fitting code never reads parameters from the
+    catalog itself.  They guard the rule that no parameter is hidden: a
+    computation uses the one parameter set shown on screen, never a value
+    fetched some other way.
+"""
 
 from dataclasses import fields
 from pathlib import Path

@@ -7,18 +7,49 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-The catalog's version.
+The catalog's version number keeps a person's catalog safe across app
+versions: a catalog newer than the app is refused and left byte for byte as it
+was; an older one is upgraded only after the person agrees and its backup is
+written; and the catalog's layout cannot change without the number changing
+with it.
 
-A catalog newer than the app is refused and left byte for byte as it was; an
-older one is upgraded only after its backup is written; and the layout cannot
-change without the version number changing with it.
+What is checked:
+(a) the number: a new catalog carries the app's catalog version; a missing or
+    empty file is no catalog yet; a catalog made before numbering reads 0; a
+    file that is not a database, another program's database and a negative
+    number are refused; every version has its upgrade step; the layout matches
+    the one recorded for the version;
+(b) a newer catalog is refused unchanged; a current one opens unchanged; an
+    unnumbered one gets every step and ends in today's layout; a step that
+    fails at its end leaves the catalog as it was;
+(c) the backup is a complete copy in one file that replaces the previous
+    backup, reports its progress, and when cancelled keeps the previous backup
+    and leaves no partial file;
+(d) at start-up: Quit leaves an older catalog unchanged with no backup;
+    Upgrade writes the backup, then upgrades, after a question naming both
+    files and how many curves carry an older curve type; cancelling the backup
+    changes nothing; the progress window follows the copy and can cancel it;
+    Enter or Escape presses Quit; a newer catalog, a file that is not a
+    catalog, another program's database, and a disk with no room for the
+    backup are refused unchanged; a catalog another window upgraded while the
+    question was open keeps the backup of the original; a new or current
+    catalog opens with no question; a built app does the same;
+(e) curves typed by an older version are counted and checked again;
+(f) the catalog v1.3.0 built upgrades with every bound kept and every curve
+    marked to be checked again;
+(g) the upgrade question names the app version and the code branch, and the
+    window title shows the app version, the catalog and its number, and the
+    branch unless it is main; a built app names no branch.
 
-The test on the catalog v1.3.0 built needs
+One test, test_curve_types_lists_every_type_the_classifier_returns, reads the
+classifier's source instead of running it, to find every curve type the
+classifier can report: a type missing from the app's list of current types
+would mark its curves as typed by an older version and send them all to be
+checked again.
+
+The test of the catalog v1.3.0 built needs
 ~/.local/share/smfs_catalog/test_v1.3.0.db, made by
 `python scripts/build_catalog.py v1.3.0`, and skips without it.
-
-Run with the smfs-catalog-dev env, from the repo root:
-    python -m pytest tests/test_catalog_version.py -q
 """
 import ast
 import hashlib

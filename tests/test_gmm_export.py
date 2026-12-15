@@ -1,3 +1,13 @@
+"""The Gaussian mixture (GMM) fit export is complete, in strict JSON, and uses
+the component numbers shown on screen.
+
+What is checked: a two-component fit of 25 points exports one manifest, in
+JSON with no NaN or Infinity, that counts every curve and names both data
+files; the components file numbers the components 1 and 2, as on screen; the
+points file keeps every curve's path, in order, with its component and a
+responsibility (the probability it belongs to that component) between 0
+and 1.
+"""
 from __future__ import annotations
 
 import csv

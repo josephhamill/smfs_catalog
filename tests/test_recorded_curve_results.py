@@ -7,22 +7,29 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Pass-1 characterization: the curve functions give the recorded output.
+The analysis gives the recorded results on the synthetic curves.
 
-The snapshot (tests/snapshots/pass1_characterization.json) was generated on the
-code before the c3-c7 refactors by tests/pass1_snapshot.py; that module's
-docstring says what is recorded, what is left out and how it is compared.
+Five synthetic curves are analysed under each of the three rupture algorithms,
+and every result (events, segments, fits, the catalog's summary rows) is
+compared with the record in tests/snapshots/recorded_curve_results.json.
+tests/recorded_curve_results.py says what is recorded, what is left out and
+how it is compared.  A result read back from the cache must equal the result
+computed fresh.
 
 RECORDED_REL_TOL is the fraction by which a number may differ from the recorded
 one.  It is set above what another computer's rounding does to these results
 (1.5 in a million) and far below any change in a force, length or threshold
 that could be seen.
+
+Known: the case two_outer_events/muggeo_segmented can fail on another computer
+with no change to the code.  Rounding in the last digits of the deflection can
+decide whether its first segment gets a Muggeo fit at all.
 """
 import json
 
 import pytest
 
-import pass1_snapshot as snap
+import recorded_curve_results as snap
 from smfs_catalog import db
 
 RECORDED_REL_TOL = 1e-5
@@ -31,7 +38,7 @@ RECORDED_REL_TOL = 1e-5
 @pytest.fixture(scope="module")
 def collected(tmp_path_factory):
     """Everything recorded now: one catalog, all 15 cases, the summaries."""
-    path = str(tmp_path_factory.mktemp("pass1") / "catalog.db")
+    path = str(tmp_path_factory.mktemp("recorded") / "catalog.db")
     db.initialise(path)   # the same throwaway catalog the `catalog` fixture builds
     return snap.to_json_data(snap.collect_all(path))
 

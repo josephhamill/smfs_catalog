@@ -7,20 +7,21 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Records what the pass-1 curve functions return today, as plain JSON, so the
-c3-c7 refactors can be shown to change nothing.
+Computes the analysis results of the synthetic curves and records them as
+plain JSON, so that any later change to them shows.
 
-`collect_all(db_path)` runs, for each of the 5 synthetic curves x the 3 rupture
+`collect_all(db_path)` runs, for each of 5 synthetic curves x the 3 rupture
 algorithms: `analyse_curve`, `compute_curve_events_coords` (no cache, from
-stage1, cache miss, cache hit, forced), `fit_segments` (and three edge cases),
+stage 1, cache miss, cache hit, forced), `fit_segments` (and three edge cases),
 then `segment_summary_bulk` over the populated catalog for every `select`.
 `flatten` turns each output into plain data; `first_difference` compares two
-of them.  tests/test_pass1_characterization.py compares against
-tests/snapshots/pass1_characterization.json.
+of them.  tests/test_recorded_curve_results.py compares the results computed
+now with the record, tests/snapshots/recorded_curve_results.json.
 
-Re-generate the snapshot (only ever on code known to be right):
+Record the results again (only on code known to be right, since the record
+is what the code is held to):
 
-    python -I tests/pass1_snapshot.py --update
+    python -I tests/recorded_curve_results.py --update
 
 Storage.  A float is stored as repr(float) (all 17 significant digits); `nan`
 equals `nan` (both are the string "nan").  A numpy array of up to
@@ -40,12 +41,12 @@ Left out, and why (everything else is recorded):
     form of the temp folder;
   * database timestamps (computed_at) and the temp folder: never read into an
     output;
-  * object identity (the plan says the contact-cache miss changes
-    Stage1Search.dc identity; `is` is not recorded, only the contents).
+  * object identity (a contact-cache miss makes a new Stage1Search.dc
+    object; `is` is not recorded, only the contents).
 
 Call adapters.  `_analyse`, `_compute` and `_fit` are the only places this
-file spells out how the three functions are called, so a signature change
-(c3-c5) is a one-spot edit here.
+file spells out how the three functions are called, so a change to how they
+are called is made here only.
 """
 from __future__ import annotations
 
@@ -61,7 +62,7 @@ from unittest import mock
 
 import numpy as np
 
-SNAPSHOT_PATH = Path(__file__).parent / "snapshots" / "pass1_characterization.json"
+SNAPSHOT_PATH = Path(__file__).parent / "snapshots" / "recorded_curve_results.json"
 ALGORITHMS = ("low_pass_max", "drawdown_walk_back", "muggeo_segmented")
 VARIANTS = ("one_rupture", "two_rupture", "flat", "noisy_two_rupture",
             "two_outer_events")
@@ -421,5 +422,5 @@ if __name__ == "__main__":
     root = Path(__file__).resolve().parent.parent
     sys.path[:0] = [str(root), str(root / "tests")]
     if sys.argv[1:] != ["--update"]:
-        sys.exit("usage: python -I tests/pass1_snapshot.py --update")
+        sys.exit("usage: python -I tests/recorded_curve_results.py --update")
     _update()

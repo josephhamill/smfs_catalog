@@ -7,22 +7,28 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: ONE profile, ONE seed, ONE inheritance rule.
+Each experimentalist's settings, both the analysis parameters and the 2DH view
+settings, start from one lab default stored in the catalog.  A person who has
+not tuned a setting gets that stored default, not a value written in the code;
+nothing on screen would show the difference, so these tests check where each
+value comes from.
 
-A profile holds two kinds of setting — the analysis parameters and the 2DH view
-settings — and until this change only the first kind was seeded into the
-DEFAULT_EXPERIMENTALIST row.  The second kind had no Default value to inherit, so
-a never-tuned experimentalist got the lab's working numbers for their analysis
-and raw code constants for their 2DH. That is exactly what load_analysis_params's
-docstring says must not happen.
-
-The failure was invisible because each half worked: read a parameter, get a
-sensible number; read a grid setting, get a sensible number.  Only the SOURCE
-differed, and nothing on screen names the source.  So the checks below are about
-where a value comes from, not whether it looks reasonable.
-
-What is deliberately NOT tested: any way to edit the Default row.  There isn't
-one and there should not be — it is a seed, not a control surface.
+What is checked:
+(a) a new catalog's default set holds every default, analysis and view
+    settings both, and no setting is in both;
+(b) every setting a 2DH window saves has a stored default equal to the
+    window's own fallback; both 2DH windows align on the same segment by
+    default (the last); the physical-units 2DH aligns on the rupture by
+    default, which needs no fit;
+(c) view settings are not analysis parameters, so they are not recorded with
+    results, and the set read for analysis holds analysis parameters only;
+(d) a person with no settings of their own gets the default's values, copied
+    into their own set on the first read or the first edit, so a later change
+    to the default does not change their values; a 2DH window falls back on
+    the stored default, not on the code's value, and a person's own value
+    comes first;
+(e) opening a catalog again adds a missing default without overwriting a
+    value someone set.
 """
 
 from __future__ import annotations

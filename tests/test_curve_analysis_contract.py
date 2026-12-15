@@ -1,5 +1,20 @@
 # Copyright (C) 2026 Joseph Hamill
 
+"""
+Analysing one curve: it is analysed with one parameter set from start to
+finish, and a calculation that fails is an error, not a verdict.
+
+What is checked:
+(a) Both stages of a curve's analysis (the event verdict, then the events and
+    their segment fits) use the same parameter set; when the set is changed
+    while the curve is being analysed, the curve is analysed again with the
+    new set, and only that result is saved.
+(b) A calculation that fails (here, the retract baseline) raises an analysis
+    error; the curve is not classified as a non-event.
+(c) A curve analysed afresh has its deflection histogram stored; a curve whose
+    verdict is already in the catalog is not opened again.
+"""
+
 from types import SimpleNamespace
 
 import pytest

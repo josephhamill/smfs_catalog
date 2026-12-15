@@ -7,23 +7,47 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Qualification stage.
+Before any analysis, each curve file is qualified: is it a usable force
+curve, and if not, why not.  A file that cannot be used is labelled with the
+true reason and kept in the catalog, and files holding the same bytes count
+as one curve.  The letters below match the sections of this file.
 
-"Can we use this file?" is asked once, by ONE function, before anything
-downstream assumes anything. These tests pin the three properties that make
-that worth having:
+What is checked:
+(a) each defect is caught and named by the check that measures it: a channel
+    that is wholly or partly not-a-number, a constant channel, a ramp with no
+    turnaround, a truncated retract; a damaged channel used only by the
+    frequency view does not reject the curve; other experiment types
+    (stretch-and-hold, force clamp, images, indentation) get no usable or
+    unusable verdict; a file without a spring constant is typed "unknown",
+    not rejected; every reason has a text the user reads; a file that cannot
+    be read is told apart from an unusable one, so it is tried again;
+(c) an unusable file is labelled and kept, and the label is cleared when it
+    qualifies again; "unusable" is a verdict of its own, never "non-event";
+    the dashboard scope leaves unusable files out; a wave labelled
+    indentation is typed indentation, and without the label it qualifies on
+    its shape;
+(d) duplicates are found by content, never by name or folder: the same bytes
+    under two paths are one curve, a shared file name is not a duplicate, a
+    file not yet read is never a duplicate, the copy kept as the original does
+    not change between runs, duplicate status is worked out and not stored,
+    and the scope sets duplicates and unusable files aside but can select
+    them;
+(e) the pass that reads the content of files already in the catalog can be
+    stopped and resumed, keeps what it did, writes nothing for a file it
+    cannot read, and reports its progress;
+(f) the analysis queue lists each file's owner and filter bandwidth; a curve
+    of an experiment type the app does not analyse is not recorded as damaged,
+    and such a label in an older catalog is cleared on upgrade; every curve
+    type the classifier can report has an analysis lane and a viewer lane;
+    an image is drawn as an image, not reported as a failed load.
 
-  (a) the ordered checks catch each defect and name it, and — the point of the
-      ordering — a defect is diagnosed by the check that measures it, not by a
-      later reduction that happens to return a funny-looking number;
-  (b) the scanner and the loader ask the SAME function, so they cannot drift
-      into disagreeing about what a valid curve is (they used to);
-  (c) an unusable file is labelled and kept, never retried, and never dressed
-      up as a classification.
-
-The live example throughout is a file whose requested-piezo channel is 100%
-NaN, on which `np.argmax` returns 0 — indistinguishable from a real index —
-which is how a healthy drive gets blamed for a data problem.
+Three tests read the app's source instead of running it.
+test_every_modality_has_a_lane and test_every_modality_has_a_view_lane read
+the classifier's source for every curve type it can report, so a new type
+fails them until analysis and the curve viewer know how to handle it.
+test_the_folder_name_rule_is_gone reads the scanner's source, so that no
+folder is left out of the scan because of its name: duplicates are found by
+content.
 """
 
 from __future__ import annotations

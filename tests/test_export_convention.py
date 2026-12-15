@@ -40,8 +40,7 @@ sys.path.insert(0, str(ROOT))
 from smfs_catalog import db as _db                     # noqa: E402
 from smfs_catalog import export_utils as _export       # noqa: E402
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 import tmpdirs                                              # noqa: E402
 

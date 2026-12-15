@@ -8,8 +8,21 @@
 
 """
 The segment fit's settings keep their default values and reach the fit, the
-event-map cache key keeps its fields, and a segment with fewer than 5 points of
-positive extension is refused, which no other test reaches.
+key under which a curve's events are stored keeps its fields, and a segment
+with too little positive extension is refused.
+
+What is checked:
+(a) The defaults of the seven fit settings: the chain model, the rupture
+    algorithm and the algorithms' own settings.
+(b) The settings chosen are the ones the fit receives.
+(c) The fields of the parameters that key a curve's stored events; adding or
+    removing one changes every key, so every curve's events are computed
+    again.
+(d) The fit's starting guesses (l_p 2 nm, l_c 120 nm) and the loading-ramp
+    fraction (0.5) keep their values.
+(e) A segment with fewer than 5 points of positive extension is not fitted but
+    keeps its rupture force, and the next segment still finds its isoforce
+    crossing against that force.
 """
 import dataclasses
 from types import SimpleNamespace

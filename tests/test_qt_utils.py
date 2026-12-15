@@ -1,9 +1,14 @@
-"""Behavioral guards for shared Qt helpers and their raw-view integration.
+"""Windows open inside the screen, and headers and metadata panels show every
+field.
 
-The geometry cases exercise the helper directly, including work areas smaller
-than the normal minimum. The raw-view case protects the metadata panel's Qt
-ownership: labels in a parentless form layout reserve blank space but never
-paint, which is visually indistinguishable from an intentionally empty panel.
+What is checked:
+(a) a window asked to open larger than the screen's free area is shrunk and
+    moved inside it, even when that area is smaller than the usual minimum
+    window size;
+(b) the session header shows "—" for metadata that is missing;
+(c) the raw-curve window's metadata labels are attached to their panel and
+    on screen; a label left unattached takes space but stays blank, which
+    looks like an empty panel.
 """
 
 import os

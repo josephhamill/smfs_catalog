@@ -8,7 +8,21 @@
 
 """
 The event detector finds the events and ruptures its settings ask for, and the
-settings' default values stay what they are.
+settings keep their default values.
+
+What is checked:
+(a) The detector settings' defaults: the d1 threshold detector, outer
+    threshold 0.2, no separate inner threshold, prominence 0.1, minimum peak
+    distance 25 points.
+(b) The outer-event search finds the event inside the samples searched, finds
+    nothing when the event starts outside them, and cuts a range that runs
+    past the curve to the curve.
+(c) An inner threshold splits the event at an inner rupture; without one, the
+    outer threshold is used.
+(d) The find-peaks detector is used when chosen, and its minimum peak distance
+    keeps only the stronger of two close peaks.
+(e) Outer events handed in are used instead of searching again, with the same
+    result.
 
 `sigs` is anything with .d1 .low .piezo; `band` is (lo, hi), the samples searched.
 """

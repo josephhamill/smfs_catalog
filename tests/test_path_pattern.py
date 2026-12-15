@@ -1,3 +1,21 @@
+"""
+The dashboard's path search selects files by plain text or by glob patterns
+(*, ?, [6-8], [!2]) matched against each file's whole stored path.
+
+What is checked:
+(a) plain text matches anywhere in the path, ignoring capitals, and text that
+    is absent does not match;
+(b) an empty search selects every file, and a file with no path matches
+    nothing;
+(c) * and ? reach the file name and the folders, and * crosses folder
+    boundaries;
+(d) [6-8] matches one character in that range, never a number such as 18,
+    and [!2] excludes;
+(e) commas separate patterns, any one of which may match, so a span of file
+    numbers is written as a list of patterns;
+(f) _ and % are ordinary characters, not wildcards;
+(g) a pattern built to be slow still takes under 50 ms on one path.
+"""
 import time
 
 import pytest

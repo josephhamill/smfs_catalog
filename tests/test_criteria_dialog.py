@@ -6,12 +6,23 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""The criteria window: the cut is made on the distribution it cuts.
+"""The Hit criteria window: dragging an interval on a variable's distribution
+sets that criterion in the catalog at once, and the window shows what it cuts.
 
-What this guards is the claim the window makes by existing — that dragging an
-interval IS setting the criterion. If a drag did not reach the database, the
-window would be a picture of a gate rather than the gate, and the user would
-be back to wondering whether what they did took effect.
+What is checked:
+(a) letting go of a dragged interval writes the bound, with no Apply step,
+    and a card with no bound yet can be dragged to start one;
+(b) the bound on the handle, in the number box and in the catalog is the
+    same, snapped to the precision of the quantity;
+(c) each card says how many curves have no value for its variable, and the
+    hit count at the bottom is the gate's own, so those curves are cut;
+(d) Clear removes the criterion;
+(e) the window edits the criteria of the queue's criteria owner, and names
+    that owner;
+(f) criteria in force are listed first; a card moves into or out of that
+    section when it gains or loses its bounds, and does not move otherwise;
+(g) setting a bound does not rebuild the card being dragged, which would
+    crash the app; a new set of curves does rebuild the cards.
 """
 
 from __future__ import annotations

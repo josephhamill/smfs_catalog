@@ -1,3 +1,26 @@
+"""The raw-curve viewer draws the curve the analysis is on, shows stored
+landmarks and errors for that curve only, and never shows a curve that has
+left the queue.
+
+What is checked:
+(a) a curve is drawn at once, before its analysis finishes, and a result that
+    arrives for a curve no longer on screen does not redraw it;
+(b) an analysis failure, or an unreadable stored result, for the curve on
+    screen is shown; a failure for another curve is not;
+(c) a non-event's stored contact and snap-off positions are drawn from the
+    catalog without running the analysis again; landmarks, which are piezo
+    positions, are not drawn on a time axis;
+(d) a stage position of (0, 0) is shown, and a missing one shows "—";
+(e) a curve the analysis cannot split into approach and retract, such as a
+    stretch-hold curve, is still drawn, as one trace; the time axis
+    separates the held points; an axis whose channel the file did not save
+    says so instead of drawing an empty plot;
+(f) opening a curve from the dashboard pauses the analysis before stepping
+    to it;
+(g) when the queue is emptied the curve on screen is cleared, also when the
+    viewer was closed at the time, and refilling the queue does not bring it
+    back; adding files while the curve is still queued leaves it on screen.
+"""
 from __future__ import annotations
 
 import numpy as np

@@ -6,7 +6,22 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""The dashboard facets and final file cohort must describe the same scope."""
+"""
+The dashboard scope, the value lists its filters offer, and the files it
+finally selects describe the same set of files.
+
+What is checked:
+(a) every filter set in the scope is carried into the selection, which also
+    keeps only readable, usable, unique files;
+(b) "only unusable" and "only duplicates" each reverse only their own rule;
+(c) filters combine, and a file must pass all of them;
+(d) the value lists count the same files the selection returns;
+(e) technique, substrate and sample preparation narrow the selection, and are
+    offered as value lists narrowed by the other selections;
+(f) a glob in the path search narrows the selection and cannot bring back a
+    duplicate, and commas separate patterns;
+(g) each value list is narrowed by the other selections, not by its own.
+"""
 
 from smfs_catalog import db
 from smfs_catalog.file_filter import FileFilter

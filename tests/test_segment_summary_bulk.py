@@ -7,8 +7,32 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-segment_summary_bulk gives the right row for every curve: the cases that neither
-the characterization snapshot nor test_segment_override.py reach.
+For every curve, segment_summary_bulk builds the one row of results (the
+chosen segment's fit, its rupture force and extensions, dF and dX) that the
+event tables, the plot windows, the variable lists and the hit criteria read.
+These tests cover the cases that neither tests/test_recorded_curve_results.py
+nor tests/test_segment_override.py reach.
+
+What is checked:
+(a) a curve with nothing to report (not in the catalog, no event map, an event
+    map in another format version, no region of interest, or no rupture) gets
+    a row of empty values, and an empty list gets no rows;
+(b) an unknown segment choice is an error only once a curve has ruptures;
+(c) a complete curve gives exact values under Ultimate, and Penultimate moves
+    the segment and the rupture but not dF and dX;
+(d) the last region of interest holding ruptures is used, and an empty one
+    after it is skipped;
+(e) a curve with one segment gives the same row under either choice and no dF
+    or dX; with two segments, Penultimate is the first;
+(f) a missing extension, start or fit leaves empty only the values that need
+    it; other chain models and further fit values pass through;
+(g) a hand pick with a missing force or extension leaves only dF or dX empty;
+    a Secondary pick alone, or a Primary out of range, is ignored; a pick is
+    honoured only for the segmentation it was made on, and only on its own
+    curve;
+(h) the rows come in the order of the paths given, one per path, each its
+    own, keyed by the path in the catalog's form, also for more files than
+    one database query takes.
 """
 import json
 import os

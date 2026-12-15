@@ -7,33 +7,17 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: every module imports what it names.
+Every name a module of the app uses is defined or imported in that module.
 
-WHY THIS EXISTS.  Three windows called `_quant.configure_spinbox`
-while only seven of the ten modules using it had written
-`from . import quantities as _quant`.  Nothing caught it:
+A name that is used but never defined or imported does not stop the module
+loading: it crashes the window only when the code that uses it runs, which is
+often when a person opens that window or clicks that control. So this test
+reads the source of every module in smfs_catalog/ and fails on any such name.
 
-  * the modules IMPORT fine — a NameError inside a method only fires when that
-    method runs, so `import smfs_catalog.pca_window` succeeds;
-  * no test constructs these windows (that needs a QApplication, a populated DB
-    and real curve files — see test_numeric_ui.py's header for why the guards
-    here are source-level);
-  * so the first thing to run the code was the user, clicking Run PCA, then
-    Grid settings on the physical 2DH, then the FFT notch controls.
-
-Three separate crashes in one session, from one missing line, each invisible
-until a human opened that exact widget.  This is the cheapest possible check
-for a whole class of bug that unit tests structurally cannot reach in a GUI
-app: a name that is READ somewhere in a file and BOUND nowhere in it.
-
-Deliberately conservative.  A name bound anywhere in the file — any function's
-local, any loop variable, any import inside any `if` — counts as bound
-everywhere in it.  That is not how Python scoping works, and it means this test
-will not catch a genuine scope error.  It is not trying to: it is trying to
-never cry wolf, because a guard test with an allowlist bolted onto it means
-nothing (same reasoning as test_style_is_single_source.py's six-digit-hex-only
-rule).  What survives that filter is a name the file never binds at all, which
-is a missing import essentially every time.
+It is deliberately loose, so that it never flags a correct file: a name
+defined anywhere in a file counts as defined everywhere in it. What it catches
+is a name the file never defines at all, which is a missing import. The second
+test checks that the check still catches a missing import.
 """
 
 from __future__ import annotations

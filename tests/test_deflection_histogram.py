@@ -1,4 +1,21 @@
-"""The deflection histogram: one grid, measured at import, summable after."""
+"""
+The deflection histogram of each curve's retract: one fixed grid, measured
+when the curve is imported, rechecked or analysed, and summed over a
+population without reading the curves again.
+
+What is checked:
+(a) Counts are saved and read back only for the grid they were made on;
+    samples off the grid are counted below or above it, and non-finite
+    samples nowhere.
+(b) A population's histogram is the sum of its curves'; a stored row of the
+    wrong length is left out of the sum, not spread across the bins.
+(c) Only a usable stretch curve is binned at import; a recheck bins the
+    curves it reads; a stored histogram is used and a missing one is made and
+    stored.
+(d) The import and the curve viewer take the retract deflection the same way.
+(e) A histogram written as part of a larger save is committed with it, not on
+    its own.
+"""
 
 from __future__ import annotations
 

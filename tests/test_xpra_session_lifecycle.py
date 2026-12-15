@@ -7,37 +7,24 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: the dashboard reclaims the xpra session it started.
+When the app starts its own xpra display (a remote display, used on Linux
+when there is no screen), it stops that display when it exits, so the display
+does not go on holding the machine's memory after the app has gone.
 
-WHY THIS EXISTS.  `_ensure_display()` started `xpra start :100` for headless
-runs and never stopped it.  The server and its Xvfb then outlived the
-application indefinitely — measured at ~300 MB resident plus ~1 GB paged to
-swap, held for twenty hours by a session with no application windows left in
-it.  Nothing about that is visible from the app: it exits cleanly, and the
-cost lands on the machine as general slowness hours later.
+Each test starts the launcher in a child Python process with a fake `xpra`
+that records how it was called, and checks those calls. The tests run on
+Linux only.
 
-Detaching the viewer does not reclaim it and is not supposed to; surviving a
-client disconnect is what a persistent display is for.  Only an explicit
-`xpra stop` ends the session, and nothing issued one.
-
-The contract under test:
-(a) a session we started is stopped when the app exits.
-(b) a session we FOUND already live is reused and left running — it belongs to
-    whoever started it, and stopping it would take their windows with it.
-(c) the stop still happens when the app dies of an unhandled exception, which
-    is the case that would otherwise leak the most often.
-(d) a frozen build never arms any of this; it has a real desktop and no xpra.
-(e) the teardown is idempotent, because an atexit handler that ran twice would
-    issue a stop against a display someone else may have since claimed.
-(f) the session lifetime is NOT expressed as an xpra flag.  `--exit-with-client`
-    reads as the obvious fix and is a trap: it stops the server whenever the
-    viewer detaches, which is exactly what an operator does when they
-    disconnect and go home partway through an unattended run.
-
-HOW.  A fake `xpra` on PATH records its argv, so these assert on what the
-launcher DID rather than on live sessions — the real thing takes seconds to
-start, needs a display number nothing else has claimed, and would leave debris
-on the developer's machine when a test failed.
+What is checked:
+(a) a display the app started is stopped when the app exits;
+(b) a display that was already running is reused and left running: it
+    belongs to whoever started it;
+(c) the display is stopped also when the app dies of an unhandled error;
+(d) a frozen build (the packaged app) never calls xpra;
+(e) the display is stopped once, never twice, because a second stop could
+    hit a display another process has since taken;
+(f) the display is not started with --exit-with-client, which would stop it,
+    and an unattended run with it, whenever the viewer disconnects.
 """
 from __future__ import annotations
 

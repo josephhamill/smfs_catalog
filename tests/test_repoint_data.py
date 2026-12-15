@@ -7,37 +7,30 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: repointing the catalog at data that has moved.
+When curve files have moved to another drive or folder, "Repoint moved data"
+rewrites their paths in the catalog and nothing else, so every verdict,
+result, queue entry and hand-picked segment stays with its curve.
 
-Curves get moved to a bigger drive.  Every path in the catalog is then
-wrong at once, and without a repair the only way back is a new database and
-a re-run of every analysis.
-
-The whole point is that ONLY the path is stale.  Every verdict, ROI, fit,
-histogram, queue entry and hand-set segment pick is keyed on files.id, so
-repointing must rewrite paths and touch nothing else.
-
-The contract under test:
-(a) relocate_files rewrites every path under the old root, keeping the row
-    id — and with it every dependent row.
-(b) files OUTSIDE the old root are untouched, so a partial move is safe.
-(c) the prefix is matched with a separator: repointing /curves must not drag
-    /curves2 along with it.
-(d) describe_relocation reports what WOULD happen — including how many of
-    the new paths actually exist on disk — and changes nothing.
-(e) a file whose new path is already held by a different catalog entry (the
-    same data imported twice) is left alone and reported, never merged: the
-    two entries carry different analysis and the app must not pick one.
-(f) re-nesting (/data -> /data/2026) works, though every new path collides
-    with some moving row's old path.
-(g) nothing on disk is created, moved or deleted, and a root that is not
-    mounted yet still repoints — the drive may be plugged in afterwards.
-(h) old_root == new_root is a no-op, and so is a root nothing lives under.
-(i) missing_by_directory counts orphans exactly — that is how the user finds
-    out a move happened at all.
-
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_repoint_data.py
+What is checked:
+(a) every path under the old folder is rewritten, and each file keeps its
+    results, event map, queue entry, verdict and segment pick;
+(b) files outside the old folder are untouched, so moving part of the data is
+    safe;
+(c) a folder is matched as a whole folder: /curves does not take /curves2
+    with it; the folder filter does the same, and reads _ as an ordinary
+    character;
+(d) the preview counts the files that would move and how many of their new
+    paths exist on disk, shows examples, and changes nothing;
+(e) a file whose new path is already in the catalog (the same data added
+    twice) is left where it is and reported, never merged, and the others
+    still move;
+(f) moving the data into a subfolder of the old folder works;
+(g) nothing on disk is created, moved or deleted, and a folder that is not
+    mounted yet can still be the target;
+(h) repointing a folder to itself, or a folder holding no curves, changes
+    nothing;
+(i) a folder whose curves have moved reports all of them missing, which is
+    how the user finds out a move happened.
 """
 import os
 import sys

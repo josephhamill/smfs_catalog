@@ -1,8 +1,23 @@
-"""Muggeo's segmented regression, and fit_segments running it.
+"""
+The Muggeo segmented-regression rupture algorithm, alone and run by the
+segment fit (fit_segments).
 
-Three windows from the test ruptures (saved force, float32 as stored) are
-fitted at tolerance 1e-3 and compared with the joins Muggeo's R package
-segmented 2.2-2 gave on the same windows.
+Three windows of saved force from the test ruptures (float32, as stored) are
+fitted at tolerance 1e-3 and compared with the joins that Muggeo's R package
+segmented, version 2.2-2, gives on the same windows.
+
+What is checked:
+(a) The fit window reaches a set number of rupture widths on each side of the
+    rupture, cut at the segment's start and at the next rupture.
+(b) On a synthetic ramp the point is the last sample before the fall, with or
+    without restarts, and a rerun repeats exactly.
+(c) The algorithm lists its three settings and fits on the raw signal, which
+    the plots draw.
+(d) The segment fit ends the segment at the point and takes the force there
+    from the raw signal; when no fit is found, there is no force and no chain
+    fit.
+(e) Two test ruptures give segmented's joins to within 1e-6; the third fails
+    as segmented does, and restarts recover it.
 """
 
 from types import SimpleNamespace

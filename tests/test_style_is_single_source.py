@@ -7,25 +7,29 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: style.py is the ONLY module that names a colour.
+smfs_catalog/style.py is the only module that chooses a colour or a font, so
+every window uses the same palette and type, and the colours test_palette.py
+checks are the colours on screen.
 
-WHY THIS EXISTS.  style.py's own header lists the fourteen independent palettes
-it was written to replace.  The app re-forked anyway — not in the plot
-layer, which held, but in the Qt chrome around it,
-which the original consolidation never covered: five different "muted grey"s
-across thirteen labels, SIX copies of one selection blue, a second status
-palette competing with style.py's, and a calendar highlight hand-copied from the
-dashboard's row tint with the comment "same green as 'event'" standing in for a
-shared constant.
+Most tests here read the source of every other module in smfs_catalog/,
+because a colour or font written into a window's code shows only when that
+window is opened. What is checked, from the source:
+(a) no module writes a colour itself: no hex or CSS colour, no QColor built
+    from numbers, no pyqtgraph colour letter ('k', 'r', ...);
+(b) plots take their background and foreground from style.py;
+(c) no module writes a font size, a font family or a CSS font;
+(d) no module uses pg.intColor, which gives clusters colours from outside the
+    palette, so a cluster has the same colour in every window;
+(e) style.py does not import QtWidgets, so it holds appearance only, never
+    behaviour.
+What is checked, from style.py's values:
+(f) every verdict a queue row can carry has a row colour, "unusable" and
+    "unavailable" differ, and a row being analysed shows as running;
+(g) status text is dark enough to read on white;
+(h) lists and tables share one selection colour.
 
-That is the same lesson as tests/test_palette.py: a claim about the code that
-nobody re-derives goes stale, so it has to be
-machine-checked rather than hand-maintained.  test_palette.py already validates
-the palette's *contents* (separation, contrast, CVD).  This one validates its
-*reach* — that no other module quietly starts naming colours again.
-
-If a new colour is genuinely needed, add it to style.py and use it from there.
-This test failing is not a reason to add an allowlist entry.
+A colour that is needed goes into style.py and is used from there; a failure
+here is not a reason to add an exception.
 """
 
 from __future__ import annotations

@@ -7,33 +7,32 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-PR (b) / b6: a D1 failure message must stay visible until the same action
-next succeeds.
+A failure message stays on screen until the same action next succeeds.
 
-WHY THIS EXISTS.  `report_handled` writes "<context> failed: <Name>: <msg>" to
-a label.  At four sites the label is rewritten by ordinary code a moment later
-(facet refresh -> the count line; a child's apply_scope -> the 250 ms count
-timer; sync_profile_owner -> the per-curve redraw; queue freshness -> the
-worker status line), so the message was barely seen.  Each test forces the
-failure, runs the code that used to overwrite the label, and asserts the
-failure text is STILL showing on some label; then it lets the action succeed
-and asserts the failure text is gone.
+This guards the rule that errors are shown: a failure reaches the screen and
+the crash log, and never looks like an empty result. A message that ordinary
+code writes over a moment later is a failure nobody sees.
 
-The tests do not say WHICH label shows the message (the plan allows "write
-after the overwrite" or "another existing label"), only that one of the
-window's real QLabel attributes does.  The stand-in `self` hands out a fake
-label for any attribute the source creates with `= QLabel(`; any other
-unknown attribute reads as None (as an attribute initialised to None in
-__init__ would).  Only the wording after " failed: " is asserted.
+Each test makes an action fail, runs the code that rewrites the window's
+labels next, and checks that "... failed: <error>" is still on one of them;
+then lets the action succeed and checks the message is gone. The windows are
+stand-ins, built without a display. The decomposition and ROI stand-ins
+replace the curve redraw with a stub that only rewrites the label; the two
+"premise" tests read the source of the real redraws to check they still
+rewrite that label, so the stubs stay true.
 
-Two of the stand-ins (decomposition, display_roi) replace the heavy redraw
-with a stub that does just the overwrite the real redraw does
-(decomposition_window.update_curve writes `_context_label` unconditionally;
-display_roi._recompute_and_draw writes `_status_label`); the "premise" tests
-check the source still has that overwrite.
-
-_save_status: the failure text must not use TEXT_GOOD; a later success
-("Saved") must use TEXT_GOOD again.
+What is checked:
+(a) dashboard: a failed refresh of the filter options survives the file count
+    update;
+(b) dashboard: a child window that fails to take the new scope stays reported
+    through the count refresh, and a healthy sibling does not clear it;
+(c) dashboard: a failed freshness check survives the worker status line;
+(d) decomposition and ROI windows: a failed profile lookup survives the
+    curve redraw;
+(e) distribution fit window: a failure to load saved fits is shown in the
+    error or warning colour, never the success colour, and the next message
+    that is not a failure ("Saved", or a bootstrap note) is in the success
+    colour.
 """
 
 from __future__ import annotations

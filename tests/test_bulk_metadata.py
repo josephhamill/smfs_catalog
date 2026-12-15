@@ -7,31 +7,23 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test for file-level sample metadata and bulk editing.
+Editing the descriptive fields (experimentalist, analyte, solvent, AFM unit,
+cantilever, technique) of the files in scope writes exactly the fields ticked,
+on exactly the files selected, and nothing else.
 
-Descriptive sample metadata (experimentalist/analyte/solvent/afm_unit/
-cantilever/technique) moved from watched_directories (one value per whole
-registered directory) to file-level columns on `files`, populated by
-db.set_file_descriptors_bulk over a scope-selected path list.
+What is checked:
+(a) only the files in the given list are written; a file in the same folder
+    but not in the list keeps every field;
+(b) a field that is not ticked keeps its value on the selected files too;
+(c) a field ticked with an empty value is cleared, on the selected files only;
+(d) the count returned is the number of files written, also when 1,000 files
+    are written at once;
+(e) the experimentalist belongs to each file, not to its folder: two files in
+    one folder keep different experimentalists, and a selection holding both
+    has no single experimentalist.
 
-The contract under test:
-(a) only files whose path is in the given list get written — an
-    out-of-scope file (same directory, not in the cohort) is left untouched
-    on every field, checked or not.
-(b) a field NOT present in the `fields` dict is left untouched on in-scope
-    files too — proves "only write checked fields," not "write everything,
-    blank included, unconditionally."
-(c) an explicit None/empty value for a key that IS present clears that
-    field on every in-scope file — proves omission != blankness.
-(d) the return value equals the count of files actually matched, including
-    across the 800-row chunk boundary.
-(e) experimentalist is file-level now: two files under the SAME directory
-    can legitimately carry different experimentalist values, and the bulk owner
-    accessors preserve
-    those distinct values rather than collapsing them per directory.
-
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_bulk_metadata.py
+An empty field list, an empty file list, or a field the catalog does not hold
+writes nothing.
 """
 import os
 import sys
@@ -62,8 +54,7 @@ with conn:
             (path, os.path.basename(path)))
 conn.close()
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 
 check = checkstyle.CheckRunner()

@@ -7,27 +7,21 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression guard: the force sign convention.
+The force sign convention, checked on what the code returns.
 
-For months `models.py:4` and `:22` stated the convention backwards — they claimed
-wlc() returns negative force under tension. It returns strictly positive. The wrong
-comment sat in the two most authoritative places in the polymer-models module and
-taught the wrong convention to every reader, repeatedly.
-
-The comments are now correct. This file exists so that the convention is pinned by a
-test of BEHAVIOUR rather than by a test watching the prose — a comment can drift back
-to being wrong without anything failing, but these assertions cannot.
-
-The convention, in full — there are two spaces:
+There are two spaces:
     raw deflection    (curve.defl_retr)   NEGATIVE under tension
     transformed force (k * defl_corr)     POSITIVE under tension
-because invols_slope is itself negative (~-0.9 to -1.4), so dividing by it flips the
-sign. Consequence: peak searches in transformed-force space use argmax, not argmin.
+because invols_slope is itself negative (about -0.9 to -1.4), so dividing by it
+flips the sign.  So peak searches on the transformed force use argmax, not
+argmin.
 
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_force_sign.py
-or:
-    pytest tests/test_force_sign.py
+What is checked:
+(a) The Marko-Siggia WLC force, wlc(), is never negative, is zero at zero
+    extension and rises with extension.
+(b) A negative deflection divided by a negative invOLS slope gives a positive
+    force, largest where the tension is largest.  This check does the
+    arithmetic itself and calls no app code.
 """
 import sys
 from pathlib import Path

@@ -1,4 +1,29 @@
-"""Explore Events explains each missing curve, for whatever axes are plotted."""
+"""Explore Events: every curve in the population is either plotted or named with
+the reason it is not, and what is drawn is what is analysed and exported.
+
+What is checked:
+(a) each curve left off the scatter is listed with its stored reason (no
+    analysis, no such segment, fit not attempted and why, or the missing
+    values named by variable); the breakdown groups curves by reason, and the
+    Outcomes dialog states the population, the segment and totals that add up
+    to plotted plus not plotted, for the population on screen only;
+(b) a curve whose fit failed but whose force peak was found is still plotted
+    and stays in the population; a window that needs the fit drops it there,
+    as "fit failed";
+(c) the axes choose what is plotted, never which curves are in the
+    population; exports and cluster colours follow the axes on screen;
+(d) the population control (Hits, Non-Hits, All events) sets the scatter, the
+    event list, the counts, the correlation and the linear fit together, and
+    Fit X fits exactly the plotted curves;
+(e) the scatter's correlation (Spearman, R², slope) is shown and written to
+    the export, but not for X against itself; All events exports one file
+    with a hit column;
+(f) the windows opened from here (physical and normalized 2DH, Isoforce,
+    individual events) take the population and apply their own needs, and a
+    live refresh reuses the 2DH grids already held instead of reading them
+    again;
+(g) the segment summary reports the fit outcome of the segment chosen.
+"""
 
 import json
 import os

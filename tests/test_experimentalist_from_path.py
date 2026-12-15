@@ -7,34 +7,26 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: the scanner may REUSE an experimentalist, never MINT one
+When data is added, the scanner may give a file the name of an experimentalist
+already in the catalog, read from the first folder below the one added; it
+never makes up a new one.  A made-up name (a date folder, a misspelling, a
+folder one level off) would be a new person with no settings of their own,
+whose curves would fall back on the default criteria and be judged unlike the
+rest of their selection.
 
+What is checked:
+(a) a folder named exactly like a known person resolves to that person;
+(b) capitals and surrounding spaces are ignored, and the known spelling is
+    used;
+(c) a folder that matches nobody (a misspelling, a folder one level too high
+    or too low, a new person) gives no name, for a person to decide;
+(d) a file whose folder matches nobody is left with no experimentalist, never
+    "Default";
+(e) a scan writes only matched names, in the known spelling, and lists the
+    folder names it did not match;
+(f) when no list of known people is given, the folder name is used as it is.
 
-`scanner.experimentalist_from_path` reads the depth-1 folder BELOW WHEREVER
-ADD DATA WAS AIMED, so the same file yields a different answer per import root:
-point at /tank instead of /tank/afm and everybody becomes "afm"; point one
-level too deep and a date folder ("260319") becomes a person.  It then wrote
-that string onto every file in the leaf.
-
-An invented name is not an error anywhere downstream.  It is a NEW PERSON with
-no profile row and no thresholds row, who falls back to Default, and whose
-curves are therefore gated differently from the rest of that cohort — one
-cohort silently split in two by a folder someone named in lowercase.
-
-The contract under test:
-(a) with a `known` map, an exact folder name resolves to that person.
-(b) case and surrounding whitespace are folded to the CANONICAL spelling, so
-    "anastasiia" and "  ANASTASIIA  " both become the one existing person
-    rather than two more.
-(c) a name matching nobody returns None — a misspelling, a mis-aimed import
-    root, and a genuinely new person are indistinguishable to the scanner, and
-    all three are the human's call, so none of them is written.
-(d) unset means NULL, never the string "Default": "nobody has said yet" has to
-    stay queryable and distinct from "deliberately assigned to Default".  The
-    fallback happens when the active criteria profile is selected.
-(e) scan_tree writes only matched names, reports the unmatched ones in its
-    summary, and leaves those files' experimentalist unset.
-(f) known=None mints from the raw folder name, for direct callers.
+The list of known people is read from the catalog, ignoring capitals.
 """
 
 import os
@@ -52,8 +44,7 @@ tmp = tmpdirs.mkdtemp(prefix="exp_from_path_")
 DB = os.path.join(tmp, "test.sqlite")
 _db.initialise(DB)
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 
 check = checkstyle.CheckRunner()

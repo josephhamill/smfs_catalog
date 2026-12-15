@@ -6,7 +6,20 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""Focused guards for decomposition-window interactions and control ranges."""
+"""The decomposition window's controls: moving one changes its analysis
+parameter and redraws the curve, and no control caps a value below what its
+method can use.
+
+What is checked:
+(a) dragging a trim guide line saves the new turnaround trim, redraws the
+    curve with fresh landmarks, and announces that the analysis parameters
+    changed;
+(b) the threshold guide lines stay on screen, and can be moved, when no
+    landmark was detected;
+(c) the invOLS fit offset, the invOLS fit window and the baseline anchor
+    width accept any value from their method's own floor up to the largest
+    the box can hold, and the value is saved.
+"""
 
 from __future__ import annotations
 

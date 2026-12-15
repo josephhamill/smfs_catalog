@@ -1,5 +1,18 @@
-"""The shared mock catalog gives a real-schema database with known rows, and no
-test can open the catalog a person works in."""
+"""
+No test can open a person's catalog, and the shared test catalog starts as
+the tests expect.
+
+This file guards the owner's rule that a person's catalog is never opened by
+a test, with tests/conftest.py, which points the app's default catalog at a
+folder that does not exist: code under test that falls back on the default
+fails instead of opening a real catalog.
+
+What is checked:
+(a) the default catalog is that missing path, and opening it fails;
+(b) the shared test catalog is a new, empty catalog of the current version;
+(c) add_files puts exactly the number of files asked for into it, at the
+    paths it returns.
+"""
 import os
 import sqlite3
 

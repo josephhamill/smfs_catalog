@@ -7,20 +7,33 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Tests for scripts/build_catalog.py — building a catalog with a version's own
-code.
+scripts/build_catalog.py builds a test catalog with the code of a chosen
+version (a tag, a branch, or the code checked out), from a list of curves, so
+that version can be run on known curves in a catalog of its own.  The build
+stops rather than make a catalog other than the one asked for.
 
-One build test per era of the code, because the eras differ in what the
-analysis entry point is called, and a build that silently analysed nothing
-would still produce a file.  Each runs on two seed curves so the suite stays
-fast; the full 316-curve build is a run of the tool, not a test of it.
+What is checked:
+(a) the build finds the analysis step under the name each version gives it,
+    and stops, naming what is missing, for a version that has neither name or
+    no scanner;
+(b) an existing output catalog is kept unless --force is given, and --force
+    removes it with its -wal and -shm files;
+(c) the list names each curve by its catalog id: the build stops when an id
+    is missing or now names another file, or when the list is empty; the
+    path is taken from the catalog; the shipped list holds 316 curves, 64 of
+    them with an event;
+(d) the curve files are linked into a staging folder, never copied;
+(e) the parameter sets copied in keep only the parameters the version knows,
+    and a version that applies a criterion only when its box is ticked gets a
+    tick for every bound that is set;
+(f) four real builds of three curves each, with main, with the checked-out
+    code, with v1.3.0 and with labograph-baseline: every listed curve is
+    analysed under its owner's parameters, the verdicts are saved with the
+    files, nothing is left in the analysis queue, and today's code upgrades
+    the two older versions' catalogs with every bound kept.
 
-The two build tests need the live catalog and /afm_data, and skip without
-them.  Everything else runs anywhere: the guards are what stop a build
-producing something other than what was asked for.
-
-Run with the smfs-catalog-dev env, from the repo root:
-    python -m pytest tests/test_build_catalog.py -q
+The four real builds read the live catalog and /afm_data, and skip without
+them; everything else runs anywhere.
 """
 import csv
 import json

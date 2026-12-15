@@ -6,13 +6,16 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""Descriptive metadata columns must reach catalogs that already exist.
+"""
+The descriptive fields a person fills in for each file, such as substrate and
+sample preparation, exist in every catalog: one made by an older version gains
+a field it lacks when it is upgraded, not only a new catalog.
 
-`initialise()` creates the `files` table only when it is absent, so a column
-added to that declaration lands in new catalogs and nowhere else.  Every
-catalog in the field was made by an older build, which makes the migration --
-not the declaration -- the thing that decides whether a new metadata field
-exists for the person who has been collecting data all year.
+What is checked:
+(a) an older catalog without the sample-preparation field gains it when
+    opened;
+(b) opening a current catalog again leaves its fields as they are;
+(c) substrate and sample preparation can be written to a file and read back.
 """
 
 from smfs_catalog import db

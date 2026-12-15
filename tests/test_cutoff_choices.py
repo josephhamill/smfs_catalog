@@ -7,30 +7,32 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: the spectral-cutoff slider offers only cutoffs that can be USED, and
-never displays a number the database does not hold.
+The spectral-cutoff slider of the decomposition window offers only cutoffs
+that can be used, and shows the cutoff in force, never another number.
 
-WHAT WAS WRONG.  The list read
+Nyquist (half the sample rate) is a necessity: the filter is undefined at or
+above it, so cutoffs there are held back for each curve.  Over-smoothing at a
+low cutoff is a choice for the person looking at the curve: the low end stays
+offered, and its cost is stated (tau ~ f_s/f_c) instead of the choice being
+removed.
 
-    [100, 200, 500, 1000, 2000, 5000, 10000, 125000, 25000]
-
-in which 125000 is a typo for 12500 AND is out of order, so the slider ran
-100 → … → 10000 → 125000 → 25000: dragging right lowered the cutoff.  Worse,
-signal_processing.bessel_decompose RAISES at or above Nyquist, and four of those
-nine positions are at or above Nyquist for real data — 8,333 Hz for the 16.7 kHz
-cohorts that are most of the catalog, 25,000 Hz for the fastest ever recorded.
-They were not choices, they were crashes with a tick mark.
-
-THE DISTINCTION THIS TEST PINS, because it is the whole design:
-
-  * Nyquist is a NECESSITY.  The filter is mathematically undefined above it,
-    the same class as the WLC fit's l_c > x_max floor, so it is ENFORCED.
-  * "500 Hz over-smooths" is POLICY, and says the app
-    informs and the user decides.  So the low end stays selectable, and the cost
-    of a choice is stated (tau ~ f_s/f_c) rather than the choice being removed.
-
-A test that only checked "the list is sorted" would pass on a list that gates
-policy, which is the change this codebase keeps deciding against.
+What is checked:
+(a) The list is sorted and has no repeats; every value is below the Nyquist of
+    the fastest sample rate in the catalog and runs on each rate whose Nyquist
+    it is below; the values the tuning study measured (500, 1000, 2000 Hz) and
+    the over-smoothing end (500 Hz or below) are offered.
+(b) For each curve, the slider reaches every value below that curve's
+    Nyquist, and a note says when values are held back; a curve too slow for
+    any cutoff disables the slider; with no curve the whole list is offered.
+    Narrowing or widening the slider's reach never changes the stored cutoff.
+    These use a real slider, because a real one reports a value it clamps as a
+    change, which the window would save.
+(c) A stored cutoff that is not on the list keeps its exact value and is shown
+    marked with *; a listed value is shown unmarked; each listed value has its
+    own slider position.
+(d) The note under the slider states the filter's correlation time f_s/f_c,
+    does not present it as the factor applied to the error bars, and is hidden
+    when the sample rate is unknown.
 """
 
 from __future__ import annotations

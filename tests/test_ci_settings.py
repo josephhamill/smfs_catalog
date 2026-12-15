@@ -7,13 +7,19 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-The confidence intervals of a distribution fit: their settings and their numbers.
+The confidence intervals of a distribution fit: their settings and the numbers
+they give.
 
-1. `CiSettings(method, n_draws, pct, seed)` keeps its default values.
-2. With a fixed seed, `ci_manifest_fields` and `total_fit_ci` give the recorded
-   numbers exactly, and `bootstrap_fit_ci` within BOOTSTRAP_REL_TOL.  The
-   expected values are recorded literals, not recomputed.  Calls go through the
-   three adapters below, the only place that spells the settings out.
+What is checked:
+1. The interval settings (method, number of draws, percentage, seed) keep
+   their default values: the covariance method, 400 draws, 95 %, seed 0.
+2. With a fixed seed, the covariance band and the settings recorded with a fit
+   give the recorded numbers exactly, and the bootstrap interval gives them
+   within BOOTSTRAP_REL_TOL.  The same seed gives the same draws, another seed
+   others.  A covariance that cannot be used, or too few draws, gives no band.
+   The expected values are recorded literals, not recomputed.  Calls go
+   through the three adapters below, the only place that spells the settings
+   out.
 """
 import numpy as np
 import pytest

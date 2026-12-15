@@ -7,13 +7,28 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-The synthetic curves in curve_factory are fit to characterise the pass-1
-analysis code on: deterministic, and each variant does what its name says when
-run through the real functions (analyse_curve, compute_curve_events_coords,
-fit_segments inside it) under default parameters and all three rupture
-algorithms.  A snapshot taken on curves where nothing is detected would pin
-nothing, so these checks pin that contact is found, events are detected and
-segments are fitted.
+The synthetic curves of curve_factory, on which the analysis results are
+recorded (tests/recorded_curve_results.py) and the windows are opened: each is
+the same on every run, and each does what its name says when run through the
+real analysis (analyse_curve, compute_curve_events_coords, fit_segments inside
+it) with default parameters and each rupture algorithm.  A record taken on
+curves where nothing is found would hold nothing, so these checks make sure
+contact is found, events are detected and segments are fitted.
+
+What is checked:
+(a) The six variants are the expected ones; each is the same on every call,
+    whatever the global random seed; the noisy one is noisier than the clean
+    one.
+(b) Each curve has an approach and a retract, a spring constant and a sample
+    rate.
+(c) Contact and snap-off are found, and the invOLS is the one the curve was
+    made with.
+(d) Each variant has the ruptures and outer events its name says; every
+    segment of an event variant is fitted, with a rupture force above 50 pN;
+    the flat variant has no segment; on the two-rupture variant the fitted
+    contour lengths are those the curve was made from.
+(e) The two-outer-events variant has one rupture in each event, the first one
+    first, and the cantilever returns near zero force between them.
 """
 from functools import lru_cache
 
