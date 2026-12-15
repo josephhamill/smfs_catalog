@@ -29,11 +29,11 @@ from smfs_catalog.rupture_algorithms import RUPTURE_ALGORITHMS
 ALGORITHMS = list(RUPTURE_ALGORITHMS)
 # variant -> number of ruptures it is built to have
 EXPECTED_RUPTURES = {"one_rupture": 1, "two_rupture": 2, "flat": 0, "noisy_two_rupture": 2,
-                     "two_outer_events": 2}
+                     "two_outer_events": 2, "rising_two_rupture": 2}
 # variant -> number of ROIs (outer events) the detector finds; the others have one
 # ROI when they have ruptures at all
 EXPECTED_ROIS = {"one_rupture": 1, "two_rupture": 1, "flat": 0, "noisy_two_rupture": 1,
-                 "two_outer_events": 2}
+                 "two_outer_events": 2, "rising_two_rupture": 1}
 ARRAY_FIELDS = ("piezo_appr", "defl_appr", "piezo_retr", "defl_retr")
 
 
@@ -56,7 +56,7 @@ def _segments(coords):
     return [s for roi in coords.events.rois for s in roi.segments]
 
 
-def test_the_variants_are_the_plans_four_plus_the_two_outer_event_curve():
+def test_the_variants_are_the_ones_expected():
     assert set(cf.VARIANTS) == set(EXPECTED_RUPTURES)
 
 
@@ -114,7 +114,8 @@ def test_variant_has_the_number_of_ruptures_its_name_says(variant, algorithm):
 
 @pytest.mark.parametrize("algorithm", ALGORITHMS)
 @pytest.mark.parametrize(
-    "variant", ["one_rupture", "two_rupture", "noisy_two_rupture", "two_outer_events"])
+    "variant", ["one_rupture", "two_rupture", "noisy_two_rupture", "two_outer_events",
+                "rising_two_rupture"])
 def test_event_variants_get_every_segment_fitted_with_a_force(variant, algorithm):
     _, coords = _analyse(variant, algorithm)
     segments = _segments(coords)

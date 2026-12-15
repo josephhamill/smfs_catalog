@@ -18,7 +18,9 @@ rupture algorithms.  Deterministic: noise comes from a fresh
 
 Variants (see VARIANTS): one_rupture, two_rupture, flat, noisy_two_rupture,
 two_outer_events (two ruptures with the lever fully relaxed between them, so
-the detector sees two separate outer events instead of one).
+the detector sees two separate outer events instead of one),
+rising_two_rupture (the second chain lets go at a higher force than the first,
+so the curve has an isoforce crossing).
 
 Conventions, matching the loader (see tests/test_force_sign.py):
   * piezo is positive away from the surface; the retract piezo increases;
@@ -60,6 +62,9 @@ class Variant:
     free_sigma_nm: float
     gap_nm: float = 0.0   # relaxed stretch (nm of piezo) between one break and the next chain
     start_nm: float = 0.0  # piezo position where the first chain starts to load
+    # fraction of its contour length at which each chain lets go; empty means
+    # BREAK_FRACTION for every chain
+    break_fractions: tuple[float, ...] = ()
 
 
 VARIANTS = {
@@ -68,6 +73,7 @@ VARIANTS = {
     "flat": Variant((), 0.5),
     "noisy_two_rupture": Variant((350.0, 450.0), 1.2),
     "two_outer_events": Variant((160.0, 170.0), 0.4, gap_nm=60.0, start_nm=110.0),
+    "rising_two_rupture": Variant((350.0, 450.0), 0.5, break_fractions=(0.85, 0.93)),
 }
 
 
@@ -88,9 +94,10 @@ def _bending_nm(z: np.ndarray, spec: "Variant") -> np.ndarray:
     """
     bending = np.zeros_like(z)
     origin = start = spec.start_nm
-    for l_c in spec.contours_nm:
+    for i, l_c in enumerate(spec.contours_nm):
         x_tab, z_tab, force = _chain_table(l_c)
-        stop = origin + float(np.interp(BREAK_FRACTION * l_c, x_tab, z_tab))
+        fraction = spec.break_fractions[i] if spec.break_fractions else BREAK_FRACTION
+        stop = origin + float(np.interp(fraction * l_c, x_tab, z_tab))
         on = (z >= start) & (z < stop)
         bending[on] = np.interp(z[on] - origin, z_tab, force) / SPRING_CONSTANT
         start = stop
