@@ -7,32 +7,23 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: scan progress reporting and cancellation.
+Adding data shows how far the scan has got and can be cancelled; the files
+scanned before a cancel are kept, and the next scan finishes the job.
 
-A large registration runs for a long time.  With no progress bar, spinner,
-status text or busy cursor there is no way to tell "working" from "hung", and
-the scanner has the count available the whole time.
-
-The contract under test:
-(a) scan_directory reports progress through a plain callable — the scanner must
-    stay Qt-free, so the GUI adapts it on its side.  One call per file, `done`
-    counting COMPLETED files (never ahead of the work), `total` the real count,
-    and a final tick landing exactly on total.
-(b) returning True from the callback cancels: the remaining files are NOT
-    scanned, and the call reports cancelled=True.
-(c) a cancelled scan KEEPS what it already scanned — those rows are real — but
-    are kept, and the next scan finishes the job by skipping them.
-    (Undoing the import entirely is the removal dialog's job.)
-(d) re-running a completed scan is idempotent — it adds nothing.
-(e) cancelling takes effect before the file is touched, so the file count in
-    the DB matches the `done` value the callback last saw.
-(f) scan_tree reports ONE bar across the whole tree — a total equal to every
-    file under it, monotonically increasing, not restarting per folder — and
-    propagates cancellation, leaving later folders untouched.
-(g) progress_cb is optional everywhere: omitting it changes nothing.
-
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_scan_progress.py
+What is checked:
+(a) progress is reported once per file and once at the end, counting finished
+    files from 0 up to the real total, naming the file being scanned; a
+    finished scan reports that it was not cancelled and has found every file;
+(b) cancelling stops the scan: no file after it is scanned, and the scan
+    reports that it was cancelled;
+(c) the files scanned before the cancel stay in the catalog, and the next
+    scan completes the folder;
+(d) scanning a finished folder again adds nothing;
+(e) the catalog holds exactly the number of files the progress last showed;
+(f) a scan of a folder tree shows one progress count for the whole tree,
+    which only goes up and names the folder it is in; a cancel inside the tree
+    stops it, and later folders are not scanned;
+(g) a scan without a progress display works the same.
 """
 import os
 import sys
@@ -50,8 +41,7 @@ tmp = tmpdirs.mkdtemp(prefix="scan_progress_")
 DB = os.path.join(tmp, "test.sqlite")
 _db.initialise(DB)
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 
 check = checkstyle.CheckRunner()

@@ -6,16 +6,30 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""Carrying an existing catalog onto "a bound is the criterion".
+"""
+Opening a catalog made by an older version, in which a criterion counted only
+when its bound was set and its box ticked, carries every experimentalist's hit
+criteria over to the current rule, where a bound that is set is the criterion,
+without moving any curve between hit and non-hit.
 
-The one thing the migration owes: every experimentalist's EFFECTIVE gate is
-the same before and after.  A bound that was gating still gates, a bound that
-was stored but never ticked does not start gating, and an owner who inherited
-the shared default's bounds keeps inheriting exactly what they were getting.
+The older catalog built here holds five situations, marked (a) to (e) where it
+is built: a shared default bound that was ticked; one that was not; a person
+with their own ticked and unticked bounds; a person with settings but no
+ticks; and a person with nothing stored, who took the default's ticks.
 
-The five situations below are the ones that interact, and the inheritance
-ones are why this is not a one-line UPDATE: ticks were per-owner with a
-whole-profile fallback, while bounds merge per-row.
+What is checked:
+- every person's criteria in force are the same before and after;
+- a second pass, or opening the catalog again, changes nothing;
+- a person who took the default keeps taking it, with no copy of their own;
+- a default bound a person did not use is blocked for them by an empty bound
+  of their own;
+- bounds that were set but not used are written to a record in the catalog
+  before they are cleared, and the ticks are removed, other settings kept;
+- a new catalog is left as it is;
+- a bound on a count, such as the number of segments, is made whole (lower
+  bound up, upper bound down), so it admits exactly the same curves; a bound
+  on a continuous quantity is left exactly as it is; a count bound entered in
+  the app is rounded to the nearest whole number.
 """
 
 from __future__ import annotations

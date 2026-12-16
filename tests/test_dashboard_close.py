@@ -7,24 +7,19 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: closing the dashboard quits, and offers to keep the queue
-.
+Closing the dashboard quits the app, and first offers to save the analysis
+queue when there is one.
 
-The contract under test:
-(a) An empty queue asks NOTHING.  The prompt is not a nag; it appears only when
-    there is something to lose.
-(b) Cancel leaves the session exactly as it was — window open, worker running,
-    queue untouched.  Nothing may be closed before the queue question is
-    answered.
-(c) Save writes a file Load Queue can read back (a `path` column), and only
-    then quits.
-(d) Don't save quits and writes nothing.
-(e) Child windows close with the dashboard, and the app quits — the dashboard
-    is the hub, and a surviving child window would hold the process open with
-    no way to get the dashboard back.
-
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_dashboard_close.py
+What is checked:
+(a) with an empty queue, the dashboard closes without asking;
+(b) Cancel leaves everything as it was: the window open, the analysis
+    running, the queue unchanged;
+(c) Save writes a queue file, with a `path` column and a manifest beside it,
+    which Load Queue reads back into the same queue; then the app quits;
+(d) Don't save quits and writes nothing;
+(e) the windows the dashboard opened close with it, the analysis stops and
+    the app quits, so no window is left holding the app open without its
+    dashboard.
 """
 import csv
 import os

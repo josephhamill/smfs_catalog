@@ -7,14 +7,26 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard: dist_fit_core's AIC/AICc/BIC must be on the SAME scale as
-gmm_fit_core's, which means the same likelihood (per sample, not per bin) and
-the same parameter-counting convention as sklearn's.
+The information criteria (AIC, AICc, BIC) of the distribution fit are on the
+same scale as those of the Gaussian mixture window, so the two can be
+compared: the same likelihood (per value, not per histogram bar) and the same
+way of counting parameters as sklearn, the library the mixture window uses.
 
-The load-bearing test is (b): the criteria are checked against sklearn's own
-numbers on the same data, not against a second copy of our own formula. A test
-that only re-derived our arithmetic would have passed happily for the whole
-period the two windows disagreed.
+The key tests are in (b): the criteria are checked against sklearn's own
+numbers on the same data, not against a second copy of the app's formula.
+
+What is checked:
+(a) n in the formulas is the number of values, not of histogram bars, so
+    changing the bin count barely moves the criteria.
+(b) The parameter count matches sklearn's, and a well-specified fit lands
+    within 1 % of sklearn's AIC and BIC, never below its AIC.
+(c) Two components beat one on bimodal data, and one beats two on unimodal
+    data (the null test).
+(d) The fitted density is renormalised before its likelihood is taken; a fit
+    that cannot be normalised gives no criteria; values where the model has
+    no density are counted, not dropped.
+(e) Every result names the basis that produced it, and R², chi² and RSS still
+    describe the fit to the histogram, so they change with the bin count.
 """
 
 from __future__ import annotations

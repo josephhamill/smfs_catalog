@@ -651,7 +651,7 @@ def analyse_curve(
     Caching is optional and follows the write policy above can_use_cache.
     """
     # Only p.anchor_nm / p.params_bl are read before the baseline (checked by
-    # test_curve_analysis_contract).
+    # tests/test_saved_curve_analysis.py).
     bl = _baseline_stage(curve, p, cache)
     if np.isnan(bl.offset):
         return _non_event(), _stage1_search(bl, None, None, None, None)

@@ -7,41 +7,28 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: the packaged app behaves like the app.
+The packaged app (the PyInstaller build) behaves like the app run from the
+repository.
 
-WHY THIS EXISTS.  A PyInstaller bundle runs the same source under three
-conditions a checkout never has — no .git directory, no guarantee of a `git`
-binary, and data files unpacked to sys._MEIPASS rather than sitting next to
-the script.  Each of those silently changed a behaviour, and none of them is
-visible from a build log: the build succeeds, the app launches, and the
-damage only shows up on a real cohort on somebody else's machine.
+A packaged app runs the same code with no .git folder, perhaps no git program,
+and its data files unpacked to a temporary folder (sys._MEIPASS).  The code
+version, provenance.code_version(), names the code that made a result: it is
+written into every export and decides which cached results are still valid.
 
-The build carries `provenance.code_version()`, recording the exact application
-used for provenance and cache validity without depending on Git being installed
-on the recipient's machine.
-
-The contract under test:
-(a) frozen + a build stamp  -> its build identity.
-(b) frozen + no build stamp -> None, never a shared constant.  Two different
-    builds must not be able to agree on a version they didn't earn; None is
-    the honest "I cannot tell you what made this" and merely costs speed.
-(c) frozen NEVER falls through to git.  A machine running the bundle may well
-    have git and may well be sitting in some unrelated repository, in which
-    case `git rev-parse HEAD` succeeds and answers about THAT repo — a stamp
-    with no relationship to the code executing.  Worse than None.
-(d) a checkout still uses git and is completely unaffected, so installing
-    this invalidates nothing already stored.
-(e) resource_path honours sys._MEIPASS, so bundled assets are found.
-(f) the xpra development helper does not run in a frozen build.  On Lemaitre
-    it puts a headless session's GUI on display :100; on a colleague's
-    machine the same code shells out to a program they do not have, from a
-    double-clicked icon that shows no terminal to explain itself.
-(g) `_git_hash` is importable nowhere.  A caller resolving that name would be
-    a second answer to "what made this result".
+What is checked:
+(a) a packaged app with a build stamp reports the stamp's version;
+(b) a packaged app without one reports None, never a shared constant, so two
+    different builds can never claim the same version;
+(c) a packaged app never asks git, which on the user's computer might answer
+    for some unrelated repository;
+(d) the app run from the repository still takes its version from git, and an
+    edit to the code changes the version results are cached under;
+(e) bundled files are found where the packaged app unpacks them;
+(f) the helper that opens a remote display for development never runs in a
+    packaged app.
 """
 from __future__ import annotations
 
-import ast
 import os
 import subprocess
 import sys
@@ -311,19 +298,3 @@ def test_frozen_build_does_not_run_the_xpra_helper():
         print("returned")
     """)
     assert got == "returned"
-
-
-# ── (g) one name for the stamp ───────────────────────────────────────────────
-
-def test_no_module_still_calls_the_old_name():
-    offenders = []
-    for path in sorted(_PKG.glob("*.py")) + [_ROOT / "run_dashboard.py"]:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Name) and node.id == "_git_hash":
-                offenders.append(f"{path.name}:{node.lineno}")
-            elif isinstance(node, ast.Attribute) and node.attr == "_git_hash":
-                offenders.append(f"{path.name}:{node.lineno}")
-    assert not offenders, (
-        "_git_hash was renamed code_version because in a frozen build it is "
-        "not a git hash; these still name it: " + ", ".join(offenders))

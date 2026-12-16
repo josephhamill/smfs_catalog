@@ -7,14 +7,21 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard + behaviour: a data trace is drawn as the samples it is made of, or as a
-line, and every one of them can be switched.
+A data trace is drawn as its samples (dots) or as a line, and the switch
+between them reaches every trace, survives closed windows, and is kept with
+the catalog.
 
-WHY THE GUARD EXISTS.  A trace built with a hand-rolled pen is a trace the
-toggle cannot reach: it keeps its pen and quietly stays a line while every
-other trace switches, and nothing fails — it just looks wrong on one panel.
-
-So: style.data_pen belongs to sample_marks.trace(), and this asserts it.
+What is checked:
+(a) test_no_window_builds_its_own_data_pen reads the source of every module:
+    a trace drawn with a pen of its own is missed by the switch and stays a
+    line while the others change, so only sample_marks.trace() may make the
+    data pen;
+(b) dots are the default; dots are drawn without an outline, and a line can
+    be drawn faded;
+(c) the switch changes a trace already on screen, both ways;
+(d) a closed window's traces are released, and a closed window does not
+    break the next switch;
+(e) the choice is saved in the catalog and restored when it is opened again.
 """
 
 from __future__ import annotations
@@ -60,7 +67,7 @@ def test_no_window_builds_its_own_data_pen(path: Path):
     """Data traces are made by sample_marks.trace(), not pen by pen."""
     hits = [
         f"{path.name}:{i}  {line.strip()[:70]!r}"
-        for i, line in enumerate(path.read_text().splitlines(), 1)
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
         if DATA_PEN.search(line)
     ]
     assert not hits, (

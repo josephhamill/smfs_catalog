@@ -7,11 +7,17 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: collapsing a dashboard section and expanding it again leaves
-the three sections where they were.
+The dashboard's three sections (scope, database, queue): collapsing one and
+expanding it again leaves every section where it was, readable and on screen.
 
-Run with the smfs-catalog env, from the repo root:
-    python -m pytest tests/test_dash_sections.py -q
+What is checked:
+(a) the dashboard opens with three sections, each tall enough to use;
+(b) collapsing any one leaves only its header and keeps the other two usable;
+    expanding it restores the layout;
+(c) with all three collapsed, expanding each gives it room to be read, and
+    expanding all three restores the opening layout;
+(d) heights the user dragged to survive a collapse and expand;
+(e) in a short window, expanding still gives three usable sections.
 """
 import os
 import sys

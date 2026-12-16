@@ -1,4 +1,19 @@
-"""qt_utils.report_handled: log the caught exception, then show a one-line message."""
+"""How a caught error is reported: it is written to the crash log, then shown as
+one line, "<action> failed: <error type>: <message>".
+
+This guards the rule that errors are shown: a failure reaches the screen and
+the crash log, and never looks like an empty result.
+
+What is checked:
+(a) the line reads, for example, "Load curve failed: FileNotFoundError:
+    x.ibw"; the message is cut at 120 characters, and an error with no
+    message still shows its type;
+(b) the error is logged once, with the same action and error, before it is
+    shown;
+(c) test_show_overlay_error_delegates_to_report_handled reads the source of
+    the raw-curve window's overlay error handler and checks it goes through
+    report_handled, so its errors are logged and shown the same way.
+"""
 import inspect
 
 import pytest

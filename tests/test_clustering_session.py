@@ -7,16 +7,31 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guards for the session's cluster assignment.
+The k-means clustering of a session: its labels live in memory for the
+current run only, and every window and export agrees on what they mean.
 
-The load-bearing test is (a): the clustering must NOT be persisted anywhere.
-Every other property here follows from that, and the pull to "just store it so
-it survives a restart" is exactly what this design refuses — a k-means label is
-a property of the SET, so a stored one describes a partition that no longer
-exists the moment the cohort moves, and the queue is cleared at every launch.
+A cluster label belongs to the whole set of curves that was clustered, not to
+one curve: add or remove a curve and the clusters change. So a label is never
+stored; it is gone at the next launch, and the export is the lasting record.
 
-Second is (b), the PC1 ordering: without it the same physical group gets a
-different integer on every re-run and every colour in every window jumps.
+What is checked:
+(a) nothing is saved. test_the_module_touches_no_database_and_no_file reads
+    the source of clustering.py and fails if it opens a file, writes JSON or
+    touches the catalog, because a stored label would describe clusters that
+    no longer exist once the set of curves changes. A new session starts with
+    no clustering, and a new run replaces the last one;
+(b) clusters are numbered left to right along the first principal component
+    (PC1), so the same group keeps its number and colour on every rerun; the
+    renumbering never merges or splits a cluster, and exported centres use
+    the same numbers;
+(c) each window reports how many of its own curves are labelled, and a curve
+    the clustering never saw has no label, rather than joining cluster 0;
+(d) the description and the export manifest say the clustering was made on
+    the 2DH, whether the colouring was shown, and whether the exported curves
+    are the ones that were clustered; the manifest has these entries even
+    when there is no clustering;
+(e) windows are told, once each, when a clustering is published or cleared,
+    and one window failing does not stop the others being told.
 """
 
 from __future__ import annotations
@@ -52,7 +67,8 @@ def test_the_module_touches_no_database_and_no_file():
     partition that stops existing the moment the cohort moves. Keeping one
     honest would mean tracking cohort membership, the 2DH settings, the
     analysis params, k, the seed, n_pcs and the code version — more inputs
-    than the gate verdict had, and that was deleted for exactly this reason.
+    than a stored gate verdict would need, and the gate verdict is not stored
+    for exactly this reason.
     """
     import inspect
     src = inspect.getsource(_cl)

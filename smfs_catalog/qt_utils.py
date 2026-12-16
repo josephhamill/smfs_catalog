@@ -137,8 +137,7 @@ def fit_on_screen(win, width: int, height: int) -> None:
     the right-hand edge.  The available geometry -- not the full screen -- is
     the bound, because it already excludes the panel/taskbar.
 
-    Use this instead of calling resize() directly; tests/test_window_sizing.py
-    checks that no window module calls resize() with a literal size.
+    Use this instead of calling resize() directly.
     """
     screen = win.screen() or QApplication.primaryScreen()
     if screen is None:

@@ -7,29 +7,25 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: the piezo landmarks are measured FROM snap-off.
+The piezo landmarks (contact, onset, rupture) are reported as distances from
+snap-off, so the stage drifting between curves does not move them, and every
+window gets the same referenced number.
 
-Replaces test_variable_relative_snapoff.py, which guarded a display checkbox in
-one window.  The convention is now a property of the variable itself
-(variables.REFERENCED), so what needs guarding is different: that every consumer
-gets the referenced number without asking, that the raw stage positions are not
-offered beside them, and — the half that actually matters scientifically — that
-referencing removes a common-mode trend while leaving a real one alone.
-
-The contract under test:
-(a) variables.values() returns landmark - snap-off for the referenced keys, and
-    the raw stored number for snapoff_piezo_nm itself, which IS the drift.
-(b) a file missing either end has no value - None, never a distance computed
-    against a zero we do not have.  It must not raise.
-(c) the raw landmarks are not offered as variables, so a dropdown cannot show a
-    sum next to both its parts.  snapoff_piezo_nm still is.
-(d) NULL TEST: referencing must not manufacture a signal.  Data with a real
-    per-curve trend and NO common-mode drift comes back with its trend intact.
-(e) the drift that referencing removes is the one it claims to remove: a pure
-    common-mode wander, with the true distance held constant, comes back flat.
-(f) the queue table shows the same number the variable accessor does - one
-    routing, never two copies of it.
-(g) VariableStatsWindow plots the referenced values, with no mode to set.
+What is checked:
+(a) Each landmark variable is its distance from snap-off, the same for two
+    curves of the same geometry recorded 3000 nm apart; snap-off itself stays
+    the raw stage position, because it is the drift.
+(b) A curve with no snap-off has no distance (None), never the raw position in
+    its place.
+(c) The raw landmark positions are not offered as variables, nor are the
+    calibration intercepts; snap-off is.
+(d) Null test: on a stage that never moved, referencing changes nothing, and a
+    real trend hidden under a drifting stage survives referencing.
+(e) A constant distance on a drifting stage reads flat once referenced.
+(f) The queue shows the referenced landmarks, with the values the variables
+    return.
+(g) The variable window plots the referenced values with no mode to set, and
+    snap-off as raw stage positions.
 """
 import os
 import sys
@@ -53,7 +49,7 @@ tmp = tmpdirs.mkdtemp(prefix="landmark_ref_")
 DB = os.path.join(tmp, "test.sqlite")
 _db.initialise(DB)
 
-DIR = "/tank/testdata/alexandre"
+DIR = "/tank/testdata/adam"
 
 # A, B: the same true geometry (rupture 5000 nm past snap-off, contact 20 nm
 # before it) recorded 3000 nm apart in stage position - the confound, isolated.
@@ -71,7 +67,7 @@ with _conn:
         _conn.execute(
             "INSERT INTO files (path, filename, first_seen, last_seen,"
             " experimentalist, measured_at, event)"
-            " VALUES (?, ?, datetime('now'), datetime('now'), 'alexandre', ?, 'event')",
+            " VALUES (?, ?, datetime('now'), datetime('now'), 'adam', ?, 'event')",
             (_path, os.path.basename(_path), _date))
 _conn.close()
 
@@ -179,8 +175,8 @@ def test_null_referencing_a_stage_that_never_moved_changes_nothing():
 
 
 def test_a_real_trend_survives_referencing_and_would_not_have_survived_raw():
-    """The correction runs both ways: this is the Dylan case, where the
-    common-mode swamp was hiding a real trend (r = +0.07 raw, +0.75 referenced)."""
+    """The correction runs both ways: a common-mode wander can swamp a real
+    trend in the raw positions, and referencing recovers it."""
     raw = _WANDER + _TRUE
     assert abs(_slope(raw - _WANDER) - 0.05) < 0.01
     assert abs(_slope(raw)) > 20 * 0.05

@@ -1,4 +1,22 @@
-"""db._borrowed: use the caller's connection or open (and close) our own."""
+"""
+A change the app writes to the catalog is saved whole or not at all, and a
+connection the app opens to the catalog for one task is closed after it.
+
+These tests run the catalog's shared connection helper (db._borrowed), and one
+real write through it: setting a curve's event verdict.
+
+What is checked:
+(a) a connection handed in by the caller is used and stays open, after
+    success and after an error;
+(b) a connection the helper opens itself is closed, after success and after
+    an error;
+(c) when asked to save, a change is saved on success and undone on error,
+    whether the connection was handed in or opened by the helper; when not
+    asked, nothing is saved;
+(d) setting a verdict through the caller's connection saves it and leaves the
+    connection open; an error in the middle of setting it leaves the curve's
+    verdict as it was.
+"""
 import sqlite3
 
 import pytest
@@ -117,7 +135,7 @@ def test_commit_false_does_not_commit(catalog):
         conn.close()
 
 
-# --- one real converted site: set_event (worked example in the plan) ---
+# --- one real write through the helper: set_event ---
 
 def _event(catalog, file_id):
     c = db.get_connection(catalog)

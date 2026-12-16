@@ -7,22 +7,36 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-What the catalog's file filters select, pinned on a real temporary catalog.
+Each of the catalog's file filters selects exactly the files it says, alone
+and combined.  The tests check only which files come back, not how the filter
+is handed over.
 
-These tests do not care how a filter is passed (today twenty keywords, planned
-one `FileFilter`), only which rows come back.  Everything goes through the
-small adapters just below, which are the only code that changes when the
-signatures do.
+The catalog built here holds six files, a to f, listed in _ROWS below.  They
+differ in folder, owner, analyte, solvent, technique, substrate, sample
+preparation, AFM unit, curve type, date, spring constant and quality label;
+b holds the same bytes as a, d is marked unusable, and e could not be read as
+a curve.
 
-The catalog (file letter: owner, analyte, solvent, technique, substrate, prep,
-instrument, type, date, k in pN/nm, flags):
-
-  a  /data/s1/a.ibw      Alice titin    PBS   SMFS mica drop-cast AFM-1 force_extension 2026-01-01 0.05 good
-  b  /data/s1/b.ibw      Alice titin    PBS   SMFS mica drop-cast AFM-1 force_extension 2026-01-02 0.06 good  (same bytes as a)
-  c  /data/s10/c.ibw     Dana  DNA      water UV   gold etching    AFM-2 indentation     2026-02-01 0.10 bad
-  d  /data/s2/d.ibw      Bob   collagen PBS   SMFS glass blocking   AFM-1 indentation     2026-02-01 0.02      (unusable)
-  e  /data/s2/e.ibw      Carol actin    water UV   mica etching    AFM-2 force_extension 2026-03-01 0.20      (parse_ok = 0)
-  f  /data/s2/sub/f.ibw  Alice actin    PBS   UV   gold drop-cast  AFM-2 force_extension 2026-03-05 0.50
+What is checked:
+(a) every filter alone: folder (/data/s10 is not under /data/s1; a subfolder
+    is under its folder), curve type, readable or not, quality label, path
+    search, owner, analyte, solvent, technique, substrate, preparation, AFM
+    unit, date range, spring-constant range, usable or not, unique or
+    redundant copy;
+(b) filters combine, and a file must pass all of them;
+(c) the file list returns whole rows, and a copy names its original;
+(d) the value lists the dashboard offers in its filters leave out their own
+    selection but are narrowed by the others; with no filter, every file
+    passes;
+(e) those value lists count only readable, usable, unique files, and follow
+    the date range and the path search;
+(f) the list of measurement dates counts readable files, duplicates and
+    unusable files included, and is narrowed by the other selections;
+(g) the list of distinct values of a column is sorted, unfiltered, and empty
+    for a column or table it does not know;
+(h) the classification report (the CSV the dashboard exports for the current
+    scope) has one row per selected file, every file when there is no filter,
+    and only its header for an empty selection.
 """
 import pytest
 
@@ -125,7 +139,7 @@ def _clause_hits(path, exclude_facet=None, **flt):
     ({"directory": "/data/s1"}, "ab"),                 # /data/s10 is not under /data/s1
     ({"directory": "/data/s2"}, "def"),                # a subfolder is under it
     ({"directories": ["/data/s2/sub"]}, "f"),
-    # today every directory is its own predicate, all of them required
+    # every directory is its own predicate, all of them required
     ({"directory": "/data/s2", "directories": ["/data/s2/sub"]}, "f"),
     ({"curve_type": "indentation"}, "cd"),
     ({"curve_types": ["indentation"]}, "cd"),
@@ -153,7 +167,7 @@ def _clause_hits(path, exclude_facet=None, **flt):
     ({"unique": True}, "acdef"),
     ({"unique": False}, "b"),
 ])
-def test_list_files_selects_the_rows_it_always_did(filled, flt, expected):
+def test_list_files_selects_the_rows_each_filter_names(filled, flt, expected):
     assert _hits(filled, **flt) == expected
 
 

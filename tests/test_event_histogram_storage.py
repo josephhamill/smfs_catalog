@@ -1,4 +1,14 @@
-"""Per-trace 2DH cache preserves the integer-count source representation."""
+"""
+Each curve's two-dimensional histogram (2DH) of counts, by distance and force,
+stored in the catalog so the 2DH windows need not recompute it, reads back as
+the same whole-number counts, including counts above 65,535.
+
+What is checked:
+(a) a histogram saved and read back, alone or with others, keeps its counts
+    and its 32-bit whole-number type;
+(b) a histogram stored in full rather than in the compact form still reads
+    back with the same counts.
+"""
 
 from __future__ import annotations
 

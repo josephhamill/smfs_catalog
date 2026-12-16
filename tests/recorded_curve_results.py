@@ -7,28 +7,33 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Records what the pass-1 curve functions return today, as plain JSON, so the
-c3-c7 refactors can be shown to change nothing.
+Computes the analysis results of the synthetic curves and records them as
+plain JSON, so that any later change to them shows.
 
-`collect_all(db_path)` runs, for each of the 5 synthetic curves x the 3 rupture
+`collect_all(db_path)` runs, for each of 5 synthetic curves x the 3 rupture
 algorithms: `analyse_curve`, `compute_curve_events_coords` (no cache, from
-stage1, cache miss, cache hit, forced), `fit_segments` (and three edge cases),
+stage 1, cache miss, cache hit, forced), `fit_segments` (and three edge cases),
 then `segment_summary_bulk` over the populated catalog for every `select`.
 `flatten` turns each output into plain data; `first_difference` compares two
-of them.  tests/test_pass1_characterization.py compares against
-tests/snapshots/pass1_characterization.json.
+of them.  tests/test_recorded_curve_results.py compares the results computed
+now with the record, tests/snapshots/recorded_curve_results.json.
 
-Re-generate the snapshot (only ever on code known to be right):
+Record the results again (only on code known to be right, since the record
+is what the code is held to):
 
-    python -I tests/pass1_snapshot.py --update
+    python -I tests/recorded_curve_results.py --update
 
-Comparison rule: EXACT.  A float is stored as repr(float) (all 17 significant
-digits), so `87.31234567890123` vs `87.31234567890124` differs; `nan` equals
-`nan` (both are the string "nan").  A numpy array of up to INLINE_ARRAY_MAX
-elements is stored value by value.  A longer one (the curves have ~17,000
-samples) is stored as dtype, shape, a SHA-256 of its own dtype's raw bytes (NaN
-written as one canonical NaN, so NaN equals NaN) plus head/tail/min/max for
-reading a failure: equal hash means equal to the last bit.
+Storage.  A float is stored as repr(float) (all 17 significant digits); `nan`
+equals `nan` (both are the string "nan").  A numpy array of up to
+INLINE_ARRAY_MAX elements is stored value by value.  A longer one (the curves
+have ~17,000 samples) is stored as dtype, shape, head/tail/min/max and a SHA-256
+of its own dtype's raw bytes (NaN written as one canonical NaN, so NaN equals
+NaN): equal hash means equal to the last bit.
+
+Comparison.  Two results computed in the same run are compared exactly.  A
+result is compared with the snapshot within a relative tolerance, because
+computers round differently in the last digits and filtering and fitting
+magnify that; `first_difference` says what the tolerance does to a long array.
 
 Left out, and why (everything else is recorded):
   * file ids and the paths of the catalog rows: the summary dict is re-keyed by
@@ -36,12 +41,12 @@ Left out, and why (everything else is recorded):
     form of the temp folder;
   * database timestamps (computed_at) and the temp folder: never read into an
     output;
-  * object identity (the plan says the contact-cache miss changes
-    Stage1Search.dc identity; `is` is not recorded, only the contents).
+  * object identity (a contact-cache miss makes a new Stage1Search.dc
+    object; `is` is not recorded, only the contents).
 
 Call adapters.  `_analyse`, `_compute` and `_fit` are the only places this
-file spells out how the three functions are called, so a signature change
-(c3-c5) is a one-spot edit here.
+file spells out how the three functions are called, so a change to how they
+are called is made here only.
 """
 from __future__ import annotations
 
@@ -49,6 +54,7 @@ import copy
 import dataclasses
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -56,11 +62,11 @@ from unittest import mock
 
 import numpy as np
 
-SNAPSHOT_PATH = Path(__file__).parent / "snapshots" / "pass1_characterization.json"
+SNAPSHOT_PATH = Path(__file__).parent / "snapshots" / "recorded_curve_results.json"
 ALGORITHMS = ("low_pass_max", "drawdown_walk_back", "muggeo_segmented")
 VARIANTS = ("one_rupture", "two_rupture", "flat", "noisy_two_rupture",
             "two_outer_events")
-ORIGINAL_CASES = 12     # the first four variants x 3 algorithms; their catalog rows keep their numbers
+FIRST_CASES = 12        # the first four variants x 3 algorithms; their catalog rows keep their numbers
 SELECTS = ("ultimate", "penultimate")
 BAD_SELECT = "bogus"
 MISSING_PATH = "/data/session/not_in_catalog.ibw"
@@ -136,30 +142,45 @@ def flatten(obj):
     raise TypeError(f"cannot flatten {type(obj).__name__}")
 
 
-def _dict_difference(a: dict, b: dict, path: str) -> str | None:
+def _same_float(a: str, b: str, rel_tol: float) -> bool:
+    """Two stored floats are equal, or within rel_tol of the larger one."""
+    return a == b or math.isclose(float(a), float(b), rel_tol=rel_tol)
+
+
+def _dict_difference(a: dict, b: dict, path: str, rel_tol: float) -> str | None:
+    if rel_tol and set(a) == set(b) == {"float"}:
+        if _same_float(a["float"], b["float"], rel_tol):
+            return None
     for key in sorted(set(a) | set(b)):
         if key not in a or key not in b:
             return f"{path}/{key}: present on one side only"
-        found = first_difference(a[key], b[key], f"{path}/{key}")
+        if rel_tol and key == "sha256":   # a hash is equal to the last bit or not at all
+            continue
+        found = first_difference(a[key], b[key], f"{path}/{key}", rel_tol)
         if found:
             return found
     return None
 
 
-def _list_difference(a: list, b: list, path: str) -> str | None:
+def _list_difference(a: list, b: list, path: str, rel_tol: float) -> str | None:
     for i, (x, y) in enumerate(zip(a, b)):
-        found = first_difference(x, y, f"{path}[{i}]")
+        found = first_difference(x, y, f"{path}[{i}]", rel_tol)
         if found:
             return found
     return None
 
 
-def first_difference(a, b, path: str = "") -> str | None:
-    """Where two flattened values first differ (None when equal)."""
+def first_difference(a, b, path: str = "", rel_tol: float = 0.0) -> str | None:
+    """Where two flattened values first differ (None when equal).
+
+    rel_tol = 0 is exact.  Above 0, floats may differ by that fraction of the
+    larger one, and a long array is compared by its shape, first and last three
+    samples, minimum and maximum instead of its hash.
+    """
     if isinstance(a, dict) and isinstance(b, dict):
-        return _dict_difference(a, b, path)
+        return _dict_difference(a, b, path, rel_tol)
     if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-        return _list_difference(a, b, path)
+        return _list_difference(a, b, path, rel_tol)
     if type(a) is type(b) and a == b:   # same value AND same kind (True is not 1)
         return None
     return (f"{path}: {type(a).__name__} {str(a)[:80]} != "
@@ -343,13 +364,14 @@ def _summary_outputs(db_path: str, paths: list[str], labels: dict) -> dict:
 def _row_layout(n_cases: int) -> tuple[list[int], list[int]]:
     """Catalog row of each case's compute call and of its analyse_curve cache call.
 
-    Rows 0-11 compute and 12-23 analyse for the original cases; any later case
-    goes after them, so the original rows keep their numbers and their summary.
+    Rows 0-11 compute and 12-23 analyse for the first twelve cases; any further
+    case goes after them, so those rows keep their numbers and their summary
+    whatever cases follow.
     """
-    old, extra = min(n_cases, ORIGINAL_CASES), max(0, n_cases - ORIGINAL_CASES)
-    compute = list(range(old)) + list(range(2 * old, 2 * old + extra))
-    analyse = (list(range(old, 2 * old))
-               + list(range(2 * old + extra, 2 * old + 2 * extra)))
+    first, extra = min(n_cases, FIRST_CASES), max(0, n_cases - FIRST_CASES)
+    compute = list(range(first)) + list(range(2 * first, 2 * first + extra))
+    analyse = (list(range(first, 2 * first))
+               + list(range(2 * first + extra, 2 * first + 2 * extra)))
     return compute, analyse
 
 
@@ -401,5 +423,5 @@ if __name__ == "__main__":
     root = Path(__file__).resolve().parent.parent
     sys.path[:0] = [str(root), str(root / "tests")]
     if sys.argv[1:] != ["--update"]:
-        sys.exit("usage: python -I tests/pass1_snapshot.py --update")
+        sys.exit("usage: python -I tests/recorded_curve_results.py --update")
     _update()

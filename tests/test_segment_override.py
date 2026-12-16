@@ -7,35 +7,34 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: manual Primary/Secondary segment override.
+A person can pick a curve's Primary and Secondary segments by hand.  The
+curve's results then follow the pick, for that curve only; with no pick, or
+with a pick made before the curve was segmented again, the usual choice
+(Ultimate or Penultimate) applies.
 
-The contract under test:
-(a) with no override set, segment_summary_bulk behaves exactly as before
-    (Ultimate/Penultimate `select`, dF/isoforce from the last two ruptures).
-(b) a Primary override takes precedence over `select` entirely for
-    l_p_nm/l_c_nm/l_p_err/l_c_err/force_pN, for THAT curve only.
-(c) Primary+Secondary together drive dF_pN/seg_dX_iso_nm/seg_dX_ext_nm
-    INSTEAD of the last-two-ruptures default.
-(d) dF_pN/seg_dX_ext_nm need no adjacency (plain subtractions of two
-    already-known points); seg_dX_iso_nm DOES (isoforce_x_nm is only ever
-    stored relative to the immediately preceding rupture) and is None for a
-    non-adjacent pair, same as any other missing piece — never fabricated.
-    seg_dX_ext_nm is the order-independent, plain-geometry
-    counterpart to dF_pN — see roi_events.ROI.dX_ext_pairs — deliberately
-    NOT the same thing as isoforce_x_nm, which stays one-directional on
-    purpose (see that docstring for why a backward-looking generalisation
-    was tried and rejected).
-(e) which one was clicked "Primary" vs "Secondary" never flips the sign —
-    the pair is resolved by actual rupture index, not by role.
-(f) an override tagged against a stale event_map (the curve was
-    reanalysed and resegmented since the pick was made) is ignored,
-    falling back to (a)'s default behaviour — a pinned index does not
-    self-correct the way Ultimate/Penultimate/First/Last do.
-(g) Save Queue / Load Queue round-trips a plain file list through the same
-    `path`-column convention as every other export in the app.
+The test curve has three segments, whose ruptures are at 50, 80 and 120 pN.
+dF is the difference in rupture force between two ruptures, dX_ext the
+difference in their extensions, and dX_iso the extension gained between them
+at equal force.
 
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_segment_override.py
+What is checked:
+(a) with no pick, Ultimate reports the last segment and Penultimate the one
+    before, and dF, dX_iso and dX_ext come from the last two ruptures;
+(a2) a reported force, its rupture extension and its junction extension
+    always come from the same rupture, and the junction extension is measured
+    from the first segment's start;
+(b) a Primary pick replaces Ultimate or Penultimate for the fit, the force
+    and the extensions; on its own it leaves dF and dX at their default;
+(c) Primary and Secondary together set dF and dX_ext;
+(d) dF and dX_ext need no neighbouring pair; dX_iso does, and is left empty
+    for segments that are not neighbours, never made up;
+(e) swapping which segment is Primary and which Secondary changes no sign;
+(f) a pick made before the curve was segmented again is ignored, and a new
+    pick is honoured;
+(g) Save Queue writes the queue as a CSV with a manifest, and Load Queue
+    reads it back into the queue.
+
+A pick of neighbouring segments 1 and 2 gives exactly the default values.
 """
 import json
 import os
@@ -131,8 +130,7 @@ conn.close()
 PARAMS_V1 = json.dumps({"tag": "v1"})
 _db.write_event_map(fid, json.dumps(_payload("v1")), PARAMS_V1, CODE_VER, DB)
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 
 check = checkstyle.CheckRunner()
@@ -154,9 +152,9 @@ check("(a) no override, penultimate: force_pN is the SECOND-TO-LAST rupture (80)
       summ_pen["force_pN"] == 80.0)
 
 # ── (a2) the reported rupture's own (x, y) ─────────────────────────────────
-# force_pN and both extensions are read off ONE Rupture. A row that paired a
-# force with an extension from a different rupture is the defect these exist
-# to remove, so the check is that they move together, not that each is right
+# force_pN and both extensions are read off ONE Rupture. A row that pairs a
+# force with an extension from a different rupture is the defect these guard
+# against, so the check is that they move together, not that each is right
 # on its own.
 check("(a2) ultimate: x_rupture_nm is ruptures[2].extension_nm (30)",
       summ["x_rupture_nm"] == 30.0)

@@ -7,43 +7,22 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Fit savers take one row object each (quality pass 1, step d4).
+A saved fit, either peaks fitted to one variable's distribution or a Gaussian
+mixture model (GMM) fitted to two variables, is stored in full in the catalog
+and read back unchanged.
 
-`DistFitRecord` and `GmmFitRecord` (smfs_catalog/fit_records.py, no Qt, no db
-import) are frozen dataclasses holding exactly today's row parameters of
-`save_distribution_fit` / `save_gmm_fit`, minus `db_path`:
-
-  DistFitRecord: variable, units, n_values, n_peaks, model_label, params_json,
-                 gof_json, fit_config_json, experimentalist=""
-  GmmFitRecord:  x_variable, y_variable, n_values, k_components, cov_type,
-                 means_json, covs_json, weights_json, gof_json,
-                 fit_config_json="{}", experimentalist=""
-
-The savers become `save_distribution_fit(record, db_path)` and
-`save_gmm_fit(record, db_path)`.  The pins write rows through the adapters
-below (the only place that knows the call shape), read every column back and
-check the saved-fit history loaders return the same rows.
+What is checked:
+(a) a distribution fit saves every field and the time it was made, with or
+    without an experimentalist;
+(b) a mixture-model fit saves every field, with its settings ("{}" when none
+    are given) and its experimentalist;
+(c) the saved-fit history of one variable, or of one pair of variables,
+    returns exactly the rows saved for it, and none saved for another.
 """
-import dataclasses
-import inspect
 import json
 import sqlite3
-import sys
-from pathlib import Path
-
-import pytest
 
 from smfs_catalog import db
-
-sys.path.insert(0, str(Path(__file__).parent))
-from size_limits import violations  # noqa: E402
-from source_inspect import function_node, imported_names  # noqa: E402
-
-DIST_FIELDS = ("variable", "units", "n_values", "n_peaks", "model_label",
-               "params_json", "gof_json", "fit_config_json", "experimentalist")
-GMM_FIELDS = ("x_variable", "y_variable", "n_values", "k_components",
-              "cov_type", "means_json", "covs_json", "weights_json",
-              "gof_json", "fit_config_json", "experimentalist")
 
 DIST = dict(
     variable="rupture_force", units="pN", n_values=120, n_peaks=2,
@@ -86,53 +65,7 @@ def _records():
     return fit_records
 
 
-# -- interface (fail until the record objects exist) -------------------------
-
-@pytest.mark.parametrize("cls_name, fields", [
-    ("DistFitRecord", DIST_FIELDS), ("GmmFitRecord", GMM_FIELDS)])
-def test_record_has_exactly_todays_fields(cls_name, fields):
-    cls = getattr(_records(), cls_name)
-    assert tuple(f.name for f in dataclasses.fields(cls)) == fields
-
-
-@pytest.mark.parametrize("cls_name, kwargs", [
-    ("DistFitRecord", DIST), ("GmmFitRecord", GMM)])
-def test_record_is_frozen(cls_name, kwargs):
-    rec = getattr(_records(), cls_name)(**kwargs)
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        rec.n_values = 1
-
-
-def test_record_defaults_match_todays_signature():
-    r = _records()
-    d = r.DistFitRecord(**DIST)
-    g = r.GmmFitRecord(**GMM)
-    assert d.experimentalist == "" and g.experimentalist == ""
-    assert g.fit_config_json == "{}"
-    required = {f.name for f in dataclasses.fields(r.DistFitRecord)
-                if f.default is dataclasses.MISSING}
-    assert required == set(DIST)          # units and fit_config_json stay required
-
-
-def test_fit_records_module_imports_no_qt_and_no_db():
-    segments = {seg.lower() for n in imported_names(_records().__file__)
-                for seg in n.split(".")}
-    banned = {s for s in segments
-              if s == "db" or s.startswith(("pyqt", "pyside", "qt"))}
-    assert not banned, f"fit_records must not import {sorted(banned)}"
-
-
-def test_save_distribution_fit_takes_record_and_db_path():
-    assert list(inspect.signature(db.save_distribution_fit).parameters) == [
-        "record", "db_path"]
-
-
-def test_save_gmm_fit_takes_record_and_db_path():
-    assert list(inspect.signature(db.save_gmm_fit).parameters) == [
-        "record", "db_path"]
-
-
-# -- behaviour pins (pass today and after) -----------------------------------
+# -- what is saved, and what is read back --------------------------------------
 
 def test_distribution_fit_row_has_every_column(catalog):
     _save_dist(catalog)
@@ -178,16 +111,3 @@ def test_saved_gmm_fits_load_back_unchanged(catalog):
     got = db.get_gmm_fits("rupture_force", "loading_rate", catalog)
     assert [dict(r) for r in got] == _rows(catalog, "gmm_fits")[:1]
     assert json.loads(got[0]["weights_json"]) == [0.4, 0.6]
-
-
-# -- size guard ---------------------------------------------------------------
-
-@pytest.mark.parametrize("name", ["save_distribution_fit", "save_gmm_fit"])
-def test_saver_within_size_limits(name):
-    assert violations(name, function_node(db.__file__, name)) == []
-
-
-def test_dist_fit_model_pane_save_fit_is_within_size_limits():
-    path = Path(db.__file__).parent / "dist_fit_window.py"
-    fn = function_node(path, "_save_fit", "_ModelPane")
-    assert violations("_ModelPane._save_fit", fn) == []

@@ -7,24 +7,23 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard: the loading ramp has ONE slope, reported in the two presentations the
-field uses, and they agree.
+The loading ramp has one slope, reported in the two forms the field uses, the
+loading rate dF/dt and the loading stiffness dF/dz, and the two agree.
 
-A rupture force is not a property of a bond — the same bond breaks at higher
-force when pulled faster — so the force is only comparable between curves that
-were loaded at comparable rates.  That makes the rate a number the rest of the
-analysis leans on, and these checks pin the three ways it can quietly go wrong:
+The same bond breaks at a higher force when pulled faster, so rupture forces
+are comparable only between curves loaded at comparable rates; the rest of
+the analysis leans on the rate.
 
-  * the two presentations drifting apart, so rate != stiffness * velocity and
-    a cohort's Bell-Evans axis disagrees with its own stiffness column;
-  * the window creeping down the ramp into the WLC's curvature, which biases
-    the slope low without failing anything;
-  * a missing sample clock being papered over with a guess instead of leaving
-    the rate absent.
-
-Run standalone:
-
-    python tests/test_loading_rate.py
+What is checked:
+(a) On a straight ramp both forms are the true slopes, and the rate equals
+    the stiffness times the piezo velocity.
+(b) The slope is fitted on the top of the ramp, from a set fraction of the
+    peak force (RAMP_SLOPE_FORCE_FRAC) up to the peak, not on its curved foot.
+(c) Fitting again on the window's own bounds gives the same slopes.
+(d) Too short a window, or a flat ramp, gives no slope; a curve with no
+    sample rate gets its stiffness, with its error, but no rate.
+(e) A clean ramp's error is under 1 % of its rate, and a window with no trend
+    has a rate within two errors of zero.
 """
 
 from __future__ import annotations

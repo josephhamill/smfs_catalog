@@ -1,3 +1,13 @@
+"""
+The Gaussian mixture fit (GMM window): its statistics and how its components
+are numbered.
+
+What is checked:
+(a) AICc is not given (NaN) when there are too few values to support its
+    correction (n at most p + 1).
+(b) Components are numbered by weight, the heaviest first.
+(c) A statistic that is not a finite number is saved as empty (JSON null).
+"""
 from __future__ import annotations
 
 import numpy as np

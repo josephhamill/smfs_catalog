@@ -1,4 +1,21 @@
-"""Direct contracts for the dependency-light numerical preprocessing core."""
+"""
+The signal processing under every analysis: the Bessel low-pass split, the
+retract baseline, the invOLS fit, contact detection, and the conversion of a
+duration to a number of samples.
+
+What is checked:
+(a) The low-pass and high-pass parts add back to the input; an empty,
+    one-sample, two-dimensional or non-finite signal is refused.
+(b) The baseline fit on a curve shorter than its window uses the samples there
+    are; an empty, mismatched or non-finite curve is refused.
+(c) The invOLS fit reports the samples it used; a window that does not fit in
+    the curve gives no slope (NaN), with indices that say so.
+(d) Contact detection finds where the high-frequency noise starts and stops,
+    and falls back to the last sample when there is none; empty arrays and
+    negative settings are refused.
+(e) A duration that is zero, negative or not finite is refused, and an
+    unknown bandwidth is never reported as a filter conflict.
+"""
 
 from types import SimpleNamespace
 

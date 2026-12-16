@@ -1,4 +1,13 @@
-"""The Go to: row sends the curve on screen to the right window."""
+"""The "Go to:" buttons of the Non-events window send the curve on screen to the
+raw-curve, ROI or decomposition window.
+
+What is checked:
+(a) each button shows the curve on screen now in its own window, and follows
+    the curve as the user pages;
+(b) with no curve on screen, the buttons are disabled;
+(c) with no dashboard open to send it to, the jump shows a message instead of
+    failing.
+"""
 
 from __future__ import annotations
 

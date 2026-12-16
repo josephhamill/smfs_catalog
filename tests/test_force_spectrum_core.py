@@ -6,8 +6,23 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""Force-spectrum fits recover the landscape they were generated from, and
-the information criteria pick the shape the data were drawn with."""
+"""
+The force-spectrum fits (rupture force against loading rate) recover the
+energy landscape the data were made from, and the information criteria prefer
+the shape the data were drawn with.
+
+What is checked:
+(a) Bell-Evans recovers x_b and k_off within three error bars; the DHS cusp
+    model (nu = 2/3) recovers x_b, k_off and Delta G, and the lowest AICc goes
+    to a model other than Bell-Evans.
+(b) A fitted model is drawn only where it is defined (0 < F < F_c), not over
+    the stretches where it is clamped.
+(c) Only loading rates that are zero, negative or missing are dropped, and
+    they are counted.
+(d) The temperature is the median over the curves of the thermal
+    temperature, or else the head temperature (converted from degrees C); the
+    metadata of many files is read at once, by path.
+"""
 
 import numpy as np
 

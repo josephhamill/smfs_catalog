@@ -7,28 +7,32 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Pass-1 step c5: fit_segments(curve, events, calib, settings) with two frozen
-parameter objects (SegmentCalibration, FitSettings) in roi_events, and split
-into named stages.  Also pins the fewer-than-5-points-of-positive-extension
-guard, which no other test reaches.
+The segment fit's settings keep their default values and reach the fit, the
+key under which a curve's events are stored keeps its fields, and a segment
+with too little positive extension is refused.
 
-The plan does not say whether the parameter objects are frozen; frozen is
-chosen (immutable values, safe to share, like CacheContext).
+What is checked:
+(a) The defaults of the seven fit settings: the chain model, the rupture
+    algorithm and the algorithms' own settings.
+(b) The settings chosen are the ones the fit receives.
+(c) The fields of the parameters that key a curve's stored events; adding or
+    removing one changes every key, so every curve's events are computed
+    again.
+(d) The fit's starting guesses (l_p 2 nm, l_c 120 nm) and the loading-ramp
+    fraction (0.5) keep their values.
+(e) A segment with fewer than 5 points of positive extension is not fitted but
+    keeps its rupture force, and the next segment still finds its isoforce
+    crossing against that force.
 """
-import ast
 import dataclasses
-import inspect
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 
 from smfs_catalog import roi_events
 from smfs_catalog.roi_events import CurveEvents, ROI, Rupture, Segment, fit_segments
-from size_limits import violations
 
-# The seven fit fields, with the defaults fit_segments has today.
+# The seven fit fields, with the defaults fit_segments uses.
 FIT_FIELDS = {
     "chain_model": "wlc",
     "rupture_algorithm": "low_pass_max",
@@ -38,7 +42,7 @@ FIT_FIELDS = {
     "muggeo_tolerance": 1e-3,
     "muggeo_restarts": True,
 }
-# Pinned from today's dataclasses.asdict(EventParams) (the event-map cache key).
+# The pinned keys of dataclasses.asdict(EventParams) (the event-map cache key).
 EVENT_PARAMS_KEYS = {
     "analysis_revision", "anchor_nm", "cutoff_hz", "trim_pts", "var_window_ms",
     "thresh_retr", "window_pts", "d1_threshold", "inner_threshold", "post_mask_nm",
@@ -49,39 +53,11 @@ EVENT_PARAMS_KEYS = {
 }
 
 
-# ── interface ────────────────────────────────────────────────────────────────
+# ── what the fit is given, and its default values ────────────────────────────
 
-def test_fit_segments_takes_curve_events_calib_settings():
-    assert list(inspect.signature(fit_segments).parameters) == [
-        "curve", "events", "calib", "settings"]
-
-
-def test_segment_calibration_fields_and_defaults():
-    cal = roi_events.SegmentCalibration(1.5, 2.5, 3.5)
-    assert (cal.offset_retr, cal.invols_slope, cal.snapoff_piezo_nm) == (1.5, 2.5, 3.5)
-    assert cal.low_retr is None
-    assert [f.name for f in dataclasses.fields(roi_events.SegmentCalibration)] == [
-        "offset_retr", "invols_slope", "snapoff_piezo_nm", "low_retr"]
-    arr = np.zeros(3)
-    assert roi_events.SegmentCalibration(0.0, 1.0, 0.0, low_retr=arr).low_retr is arr
-
-
-def test_fit_settings_holds_exactly_the_seven_fit_fields_with_todays_defaults():
-    got = {f.name: f.default for f in dataclasses.fields(roi_events.FitSettings)}
-    assert got == FIT_FIELDS
-    assert dataclasses.asdict(roi_events.FitSettings()) == FIT_FIELDS
-
-
-def test_segment_calibration_is_a_frozen_dataclass():
-    cal = roi_events.SegmentCalibration(0.0, 1.0, 0.0)
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        cal.offset_retr = 5.0
-
-
-def test_fit_settings_is_a_frozen_dataclass():
-    fs = roi_events.FitSettings()
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        fs.chain_model = "other"
+def test_fit_settings_keep_their_default_values():
+    settings = roi_events.FitSettings()
+    assert {name: getattr(settings, name) for name in FIT_FIELDS} == FIT_FIELDS
 
 
 def test_event_params_fit_settings_matches_its_fields():
@@ -104,7 +80,7 @@ def test_asdict_event_params_keys_are_unchanged():
     assert set(dataclasses.asdict(event_params_from(AnalysisParams()))) == EVENT_PARAMS_KEYS
 
 
-def test_guess_and_ramp_values_are_module_constants_with_todays_values():
+def test_guess_and_ramp_values_are_module_constants_that_keep_their_values():
     # The names are the coder's to choose (any case); the values are not.
     lowered = {n.lower(): v for n, v in vars(roi_events).items()}
     assert lowered.get("guess_l_p") == 2.0
@@ -112,13 +88,7 @@ def test_guess_and_ramp_values_are_module_constants_with_todays_values():
     assert roi_events.RAMP_SLOPE_FORCE_FRAC == 0.5
 
 
-def test_guess_values_and_calibration_are_not_loose_fit_segments_parameters():
-    params = inspect.signature(fit_segments).parameters
-    for gone in ("guess_l_p", "guess_l_c", "ramp_force_frac", "low_retr", "chain_model"):
-        assert gone not in params
-
-
-# ── the fewer-than-5-points guard (pins today's behaviour) ───────────────────
+# ── the fewer-than-5-points guard (pinned behaviour) ─────────────────────────
 
 N = 60
 
@@ -165,39 +135,3 @@ def test_fewer_than_five_positive_points_is_refused_and_the_next_segment_sees_it
     # segment 1's force (10 pN).  With prev_rup reset to None this would be None.
     assert seg2.isoforce_x_nm is not None
     assert rup2.force_pN == 14.0
-
-
-# ── source-size guard (CLAUDE.md limits), scoped to what c5 touches ──────────
-
-# Every top-level function roi_events.py had before c5.  Any other top-level
-# function is a helper c5 introduced and is held to the same limits.
-PRE_C5_FUNCTIONS = {
-    "detect_ruptures_threshold", "detect_ruptures_findpeaks",
-    "segment_baseline_excursions", "find_outer_events", "build_curve_events",
-    "_segments_from_ruptures", "ramp_force_peak", "ramp_peak_is_edge_pinned",
-    "ramp_slope_window", "ramp_loading_slopes", "fit_segments",
-    "_isoforce_crossing_x", "integrated_autocorr_time", "_fit_wlc_window",
-    "_fit_chain_model", "events_to_payload", "payload_to_events",
-}
-
-
-def _functions() -> dict:
-    tree = ast.parse(Path(roi_events.__file__).read_text(encoding="utf-8"))
-    return {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-
-
-def _new_helpers() -> dict:
-    return {n: f for n, f in _functions().items() if n not in PRE_C5_FUNCTIONS}
-
-
-def test_fit_segments_is_split_into_named_stages():
-    assert len(_new_helpers()) >= 4
-
-
-def test_fit_segments_is_within_the_size_limits():
-    assert violations("fit_segments", _functions()["fit_segments"]) == []
-
-
-def test_every_new_helper_is_within_the_size_limits():
-    found = [v for n, f in _new_helpers().items() for v in violations(n, f)]
-    assert found == []

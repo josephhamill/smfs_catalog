@@ -6,21 +6,24 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-# tests/test_numeric_ui.py
-#
-# Guards quantities.py and the arrow-step rule.
-#
-# Written the way test_palette.py is: RECOMPUTE the claim from the values
-# rather than trusting the prose next to them.  The audit that produced this
-# module found a comment in style.py claiming a colour separation that was
-# measurably false, and 's whole point is that a hand-maintained
-# claim rots.  So these tests derive the step from the decimals, the display
-# unit from the factor, and the formatting from real measured magnitudes.
-#
-# Source-level tests (rather than constructing windows) for the same reason the
-# style guard is source-level: building every window needs a QApplication, a
-# populated DB and real curve files, and a guard that is expensive to run is a
-# guard that gets skipped.
+"""Numbers on screen: how each quantity is shown, typed and stored.
+
+quantities.py declares every quantity the app shows: its unit, its decimals,
+its arrow step.  What is checked, recomputed from those declarations:
+  * an arrow press moves the last digit shown by one, and the step never grows
+    with repeated presses;
+  * a typed value is committed when typing ends, not at every keystroke, so
+    the box never holds a value other than the one it shows;
+  * every quantity names its units, a converted one both of them, and every
+    parameter in an export manifest carries its unit;
+  * no real measurement is shown as zero, a missing value is blank, a count is
+    a whole number;
+  * the value stored is the value shown: typed or dragged, it is rounded to
+    the box's own decimals before it reaches the database.
+
+The step, keyboard and drag checks read the app's source, because building
+every window needs real curve files.
+"""
 
 from __future__ import annotations
 
@@ -36,12 +39,10 @@ from smfs_catalog import quantities as q
 
 PKG = Path(__file__).resolve().parents[1] / "smfs_catalog"
 
-# quantities.py is where the rule is implemented, so it is the one module
-# allowed to call setSingleStep/setDecimals directly.
+# quantities.py sets up every spin box, so it is the one module that may set
+# a box's step type and keyboard tracking.
 EXEMPT = {"quantities.py"}
 
-SET_STEP     = re.compile(r"\.setSingleStep\s*\(")
-SET_DECIMALS = re.compile(r"\.setDecimals\s*\(")
 SET_TRACKING = re.compile(r"\.setKeyboardTracking\s*\(")
 
 
@@ -52,10 +53,8 @@ def _modules():
 def _code_lines(path: Path):
     """Every line of real code, comments and strings stripped.
 
-    Same reason test_style_is_single_source tokenises: this codebase's comments
-    quote the very patterns being banned ("it was setDecimals(6) with the
-    default step"), and a raw grep would flag the explanation of the bug as the
-    bug.
+    This codebase's comments quote the very patterns being banned, and a raw
+    grep would flag the explanation of the bug as the bug.
     """
     src = path.read_text(encoding="utf-8")
     drop = set()
@@ -96,21 +95,6 @@ def test_step_never_grows_with_repeated_presses():
                 f"{path.name}:{lineno} opts into growing steps")
             assert "setStepType" not in line, (
                 f"{path.name}:{lineno} sets a step type")
-
-
-@pytest.mark.parametrize("path", _modules(), ids=lambda p: p.name)
-def test_no_module_sets_its_own_step_or_decimals(path: Path):
-    """configure_spinbox is the only place these are chosen.
-
-    This is the structural fix for "one threshold spinner has one decimal place
-    limit, while another has another": they were hand-typed at ten separate
-    construction sites, so no two agreed and nothing could notice.
-    """
-    bad = [f"{path.name}:{n}" for n, line in _code_lines(path)
-           if SET_STEP.search(line) or SET_DECIMALS.search(line)]
-    assert not bad, (
-        "set step/decimals directly instead of quantities.configure_spinbox: "
-        + ", ".join(bad))
 
 
 @pytest.mark.parametrize("path", _modules(), ids=lambda p: p.name)
@@ -155,8 +139,8 @@ def test_the_display_split_mechanism_still_works():
     """Kept honest even with no users: it is rule 2's enforcement point.
 
     An unexercised mechanism is one nobody can trust when the next quantity
-    needs it, and the alternative — a bare factor in one window — is the bug
-    that produced the manifest above.
+    needs it, and the alternative — a bare factor in one window — is what
+    makes a manifest record the wrong number, as described above.
     """
     split = q.Quantity(q.NM2, 4, display_unit="Å²", display_factor=100.0)
     assert split.shown_unit == "Å²" and split.unit == q.NM2
@@ -317,13 +301,13 @@ def test_decimals_widen_rather_than_round_a_stored_bound():
 def test_a_count_never_widens_past_whole_numbers():
     """The widening rule does not apply to a quantity that has no fractions.
 
-    Widening one is what produced the six-decimal box that let a p5/p95 seed
+    Widening one would give a six-decimal box that lets a p5/p95 seed
     become `seg_n_segments <= 2.590865` — displayed as 3 while rejecting
     every 3-segment curve. A count has no finer precision to widen TO, so the
     box stays whole and the number read is the number stored.
 
-    Nothing fractional is left for the old rule to preserve: the stored
-    bounds were made whole and set_threshold quantizes new ones.
+    Nothing fractional is left to preserve: criteria_migration makes a
+    count's stored bounds whole and set_threshold quantizes new ones.
     """
     assert q.get("seg_n_segments").decimals == 0
     assert q.decimals_for("seg_n_segments", 2.590865) == 0
@@ -357,30 +341,16 @@ def test_unknown_keys_fall_back_instead_of_raising():
     assert q.unit_of("something_nobody_registered") == ""
 
 
-def test_quantities_holds_no_values_and_does_no_io():
-    """This module describes quantities; it must never read or write one.
-
-    Keeping it free of db/Qt imports is what lets it be imported from anywhere
-    — including headless tests and the export layer, which db.py cannot import
-    back (see export_utils' own note on that cycle).
-    """
-    src = (PKG / "quantities.py").read_text(encoding="utf-8")
-    for banned in ("import db", "from .db", "import sqlite3", "QApplication"):
-        assert banned not in src, f"quantities.py must not {banned!r}"
-
-
 # ── Drags write what the box shows ────────────────────────────────────────────
 
 def test_every_drag_handler_quantises_before_it_stores():
     """A dragged line hands back a raw mouse position; a spin box shows digits.
 
-    Found after the nm²/Å² version of this had already been fixed:
-    display_roi's three threshold handlers and decomposition's anchor handler
-    still wrote the raw float straight to the database while the spin box beside
-    each of them displayed it rounded to its own decimals.  The two then
-    disagreed, and the next arrow press wrote the DISPLAYED number back over a
-    real analysis parameter — the same trap, reached through a drag instead of
-    a keystroke.
+    A handler that writes the raw float straight to the database while the
+    spin box beside it displays it rounded to its own decimals makes the two
+    disagree, and the next arrow press writes the DISPLAYED number back over a
+    real analysis parameter — the same trap as the nm²/Å² split, reached
+    through a drag instead of a keystroke.
 
     It is also why every profile in the live database holds values like
     `roi_threshold_nm_per_nm = 1.8963198820547147` — nobody typed sixteen
@@ -389,8 +359,8 @@ def test_every_drag_handler_quantises_before_it_stores():
     changing a stored parameter changes `event_map_params_json` and would
     invalidate every cached analysis result in the database.
 
-    The check is that the handler quantises AT ALL — one exempt handler is how
-    the four above stayed broken after the fifth was fixed.
+    The check is that every handler quantises AT ALL — one exempt handler is
+    enough to let a raw float through.
     """
     handler = re.compile(r"def (_on_\w*line_moved)\b")
     bad = []

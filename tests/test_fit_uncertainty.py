@@ -7,50 +7,41 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: WLC fit error bars are correlation-corrected, and the
-two fit-conditioning diagnostics are surfaced.
+The error bars of the WLC fit are corrected for correlated residuals, and the
+fit diagnostics reach the queue, the criteria and the exports.
 
-THE DEFECT.  `_fit_wlc_window` returned sqrt(diag(pcov)) from curve_fit, which
-is the correct standard error only for INDEPENDENT residuals.  The fit runs on
-`low_retr` — a low-pass-filtered force sampled far above its own cutoff — so a
-long run of consecutive samples carries roughly one sample's worth of
-information, and the error bar was understated several-fold.  These numbers
-already leave the app in exports and act as gate criteria.
+The fit runs on the low-pass-filtered force, sampled far above its own cutoff,
+so neighbouring residuals are correlated, and curve_fit's error bar, which
+assumes independent residuals, is too small.  The app multiplies it by
+sqrt(tau), tau being the integrated autocorrelation time of the residuals.
+This file checks rules and directions, not measurements: how large the
+correction is depends on each population's sample rate and on how well the
+model describes its curves.
 
-NOTE ON NUMBERS.  This file pins RULES and DIRECTIONS, not measurements.  How
-large the correction is, and how much of it is filtering rather than model
-error, depend on the cohort's own sample rate and on how well the WLC model
-describes it — measure those per cohort rather than quoting a figure from here.
-
-WHAT IS PINNED HERE:
-
- (a) NULL TEST — on genuinely independent residuals tau ~ 1 and the correction
-     is inert.  Without this, every other check below would pass just as well
-     for a function that multiplied error bars by an arbitrary constant.
- (b) The estimator recovers a KNOWN tau.  AR(1) noise has the closed form
-     tau = (1+phi)/(1-phi), so this is checked against theory, not against
-     another run of the same code.
- (c) THE HEADLINE CLAIM, measured directly: across repeated realisations, the
-     true scatter of the fitted l_p divided by the REPORTED error bar is ~sqrt(tau)
-     for uncorrected error bars and ~1 for the corrected ones.  This is what "error
-     bars are too small" means, tested as a statement about coverage rather
-     than as a statement about a multiplier.
- (d) The guards: tau never shrinks an error bar, never exceeds n/2, and reports
-     1.0 (no correction claimed) where it cannot measure anything.
- (e) FILTER vs MODEL ERROR — the instrument for the open question.  What
-     is pinned is the RULE (filtering alone gives tau ~= f_s/f_c) and its
-     direction (faster sampling behind a fixed cutoff makes it worse), NOT any
-     particular cohort's split between filtering and model error.  That split
-     scales with the sample rate each experimentalist chose and must be measured
-     per cohort; freezing one cohort's number here would make a Monday
-     measurement into a permanent claim.
- (f) v4 payload round-trip, and that a v3 document reads as a miss (the bump is
-     what stops old 1.5% error bars and new 12% ones coexisting unlabelled).
- (g) The diagnostics wiring: three diagnostics are real summary keys with declared
-     units, so they reach the queue, the gate and the exports.
-
-Run with the smfs-catalog env, from the repo root:
-    python -m pytest tests/test_fit_uncertainty.py
+What is checked:
+(a) Null test: on independent residuals tau is about 1, so the correction is
+    close to none.
+(b) The estimator recovers the known tau of AR(1) noise, (1+phi)/(1-phi).
+(c) Over 80 noisy copies of one curve, the corrected error bar matches the
+    actual scatter of the fitted l_p, and the uncorrected one is far too small.
+(d) tau never shrinks an error bar, never exceeds half the series, and is 1
+    (no correction) where it cannot be measured.
+(e) Filtering alone gives tau ~ f_s/f_c, larger at a faster sample rate behind
+    the same cutoff; a model that does not describe the data raises tau far
+    more.
+(f) The stored fit fields survive saving and reading back; stored documents of
+    versions 3 and 4 read as absent, so they are computed again; the stored
+    fields cannot change without the version number; z_max is computed from
+    x_max and l_c, never stored.
+(g) Six diagnostics (tau, z_max, x_max, edge-pinned, rupture and junction
+    extension) are summary columns; tau, z_max and edge-pinned declare their
+    unit and precision, and tau, counted in samples, is never shown with a k
+    or M prefix; a segment keeps where it started even when its fit fails.
+(h) The warning shown when the instrument's own low-pass filter is at or
+    below the app's cutoff (then f_s/f_c understates tau): it appears only
+    then, never when either bandwidth is unknown, and says the fits are
+    unaffected; filtering below the instrument's bandwidth still lengthens
+    tau.
 """
 import json
 import sys
@@ -220,11 +211,11 @@ def test_reported_error_bar_matches_true_scatter_only_after_correction() -> None
     understated_by = true_sd / raw_sd
     corrected_ratio = true_sd / corr_sd
 
-    # The OLD error bar is badly too small — this is the defect, reproduced.
+    # The RAW error bar is badly too small — the defect this guards, reproduced.
     assert understated_by > 2.5, (
         f"raw curve_fit error understated the true scatter by only "
         f"{understated_by:.2f}x; the defect this test guards is not being "
-        "reproduced, so the test proves nothing about the fix."
+        "reproduced, so the test proves nothing about the correction."
     )
     # The CORRECTED one is close to honest.  Not exact: sqrt(tau) is a floor
     # (it corrects correlated noise, not model error), and 80 realisations put
@@ -381,11 +372,11 @@ def test_the_payload_round_trips_the_stored_fit_fields() -> None:
 
 def test_an_older_document_reads_as_a_miss() -> None:
     """
-    The bump is the whole reason old and new documents cannot coexist
-    unlabelled: a v3 document's l_p_err has no sqrt(tau) in it, and a v4's has
-    no left_extension_nm, and there is nothing in the numbers themselves to say
-    so.  Such a document must read as absent and be recomputed, not be silently
-    mixed into a cohort.
+    The version number is the whole reason documents of different versions
+    cannot coexist unlabelled: a v3 document's l_p_err has no sqrt(tau) in it,
+    and a v4's has no left_extension_nm, and there is nothing in the numbers
+    themselves to say so.  Such a document must read as absent and be
+    recomputed, not be silently mixed into a cohort.
     """
     events = CurveEvents(detector="test", rois=[ROI(
         onset_idx=0, return_idx=200, onset_piezo_nm=0.0, return_piezo_nm=200.0,
@@ -528,7 +519,7 @@ def test_every_diagnostic_declares_its_unit_and_precision() -> None:
 
 # ── (h) The ACQUISITION filter — f_s/f_c assumes the data arrives white ──────
 #
-# explains tau with tau ~ f_s/cutoff_hz.  That is only meaningful
+# Section (e) explains tau with tau ~ f_s/cutoff_hz.  That is only meaningful
 # while THIS app's Bessel is the narrowest filter in the chain.  The AFM
 # software applies its own low-pass at capture (files.force_filter_bw_hz), and
 # a cohort can sit at or below the app's own cutoff.  When that happens
@@ -536,11 +527,12 @@ def test_every_diagnostic_declares_its_unit_and_precision() -> None:
 # says so.
 
 def test_verdict_fires_only_when_our_filter_is_not_the_narrower_one() -> None:
-    """The rule, in both directions, plus the equality case that is live now."""
+    """The rule, in both directions, plus the equality case, which real data
+    reaches."""
     # Ours is narrower — the regime f_s/f_c is written for.  Silent.
     assert filter_bandwidth_conflict(1000.0, 8333.3) is False
     assert filter_bandwidth_conflict(1000.0, 2000.0) is False
-    # Ours equals theirs (Anthony's cohort at the catalog's current 2 kHz).
+    # Ours equals theirs (data filtered at 2 kHz on capture, cut off at 2 kHz).
     assert filter_bandwidth_conflict(2000.0, 2000.0) is True
     # Ours is wider — our filter is a no-op.
     assert filter_bandwidth_conflict(5000.0, 2000.0) is True

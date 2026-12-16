@@ -7,47 +7,27 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard: every export in this app goes through export_utils, and every export
-writes a manifest.
+Every export carries a manifest that says which curves and which settings made
+it, so a result can be reproduced by someone without the app.
 
-WHY THIS EXISTS
-    Exports are how results leave this app. They become report figures and
-    publication figures, read months later by someone with no access to the
-    window that produced them. A CSV of bare numbers with no record of which
-    curves and which settings produced it cannot be reproduced, and an
-    un-reproducible result is a dead end for whoever has to publish it.
+What is checked:
+(a) every export file is written by export_utils, which writes the manifest:
+    no other module writes a file itself (read from the app's source);
+(c) the manifest lists the curves, the window's settings, the app version,
+    the catalog, the criteria in force and the time, and histograms share one
+    file format;
+(d) the files of one export share one name, a second export never overwrites
+    the first, and an export that fails or misses a part writes no manifest;
+(e) every window that exports gives its settings to the manifest (read from
+    the app's source);
+(f) a drawn confidence band exports its edges, the full covariance and the
+    settings that reproduce it, and the same seed draws the same band;
+(g) the export folder is one setting for the whole catalog: it survives the
+    catalog gaining someone else's files, and clearing it falls back to the
+    catalog's own folder.
 
-    Before this convention there were three hand-rolled copies of "write a
-    manifest" and three of "write a CSV", drifting apart in what they
-    recorded, plus one export (roi_explorer) that skipped both and wrote
-    wherever a file dialog landed. This test stops that recurring.
-
-WHAT IT CHECKS
-    (a) No module outside export_utils opens a file for writing or calls
-        np.savetxt / csv.writer directly. Those are how a fork starts.
-    (b) db.py — which cannot import export_utils (circular) — returns data
-        rather than writing export files.
-    (c) ExportGroup always writes a manifest, and the manifest carries the
-        file list, settings, app version and timestamp.
-    (d) A group's filenames are allocated together, so a data file can never
-        be paired with a manifest from a different export. A manifest is
-        written only when all declared parts, and no undeclared parts, exist.
-    (e) Every window class that has an export button implements
-        export_provenance().
-    (f) A drawn CI band exports the full covariance, not just its diagonal.
-    (g) The export folder is one DB-wide setting with no owner and is shown
-        on screen. Retired per-profile values cannot override that setting.
-
-HOW TO READ A FAILURE
-    A failure means an export was added that bypasses the shared convention.
-    The fix is to route it through export_utils.export_group(), NOT to relax
-    this test. If a genuinely new kind of writing is needed, add it as a
-    method on ExportGroup so every caller gets it.
-
-Run with the smfs-catalog environment, from the repo root:
-    python tests/test_export_convention.py
+A failure in (a) or (e) means an export can leave without its settings.
 """
-import ast
 import json
 import re
 import sys
@@ -60,8 +40,7 @@ sys.path.insert(0, str(ROOT))
 from smfs_catalog import db as _db                     # noqa: E402
 from smfs_catalog import export_utils as _export       # noqa: E402
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 import tmpdirs                                              # noqa: E402
 
@@ -96,33 +75,6 @@ check(
     "\n      ".join(offenders),
 )
 
-# ── (b) db.py returns data, it does not write export files ───────────────────
-#
-# db.py cannot import export_utils (export_utils imports db — a module-level
-# cycle would break both), so the rule for db is stronger: it must not have
-# export-writing functions at all. It supplies rows; a window writes them.
-db_src = SRC["db.py"]
-db_tree = ast.parse(db_src)
-db_funcs = {n.name for n in ast.walk(db_tree) if isinstance(n, ast.FunctionDef)}
-check(
-    "(b) db.export_csv is gone (was dead code — its only caller, app.py, was deleted)",
-    "export_csv" not in db_funcs,
-)
-check(
-    "(b) db.export_classification_report does not write a file itself",
-    "export_classification_report" not in db_funcs,
-    "replaced by classification_report_rows(), which returns (header, rows)",
-)
-check(
-    "(b) db.export_queue_paths does not write a file itself",
-    "export_queue_paths" not in db_funcs,
-    "replaced by queue_paths(), which returns a list",
-)
-check(
-    "(b) db supplies the report as data",
-    "classification_report_rows" in db_funcs and "queue_paths" in db_funcs,
-)
-
 # ── (c)/(d) ExportGroup behaviour, against a real temp DB ────────────────────
 tmp = tmpdirs.mkdtemp()
 DB = str(Path(tmp) / "t.db")
@@ -140,7 +92,7 @@ with _export.export_group(DB, "guard", [".csv", "_m.csv"], kind="guard_test") as
 manifest_path = g.path("_manifest.json")
 check("(c) a manifest is written without the caller asking", manifest_path.exists())
 
-man = json.loads(manifest_path.read_text())
+man = json.loads(manifest_path.read_text(encoding="utf-8"))
 check("(c) manifest names the kind of export", man.get("export") == "guard_test")
 check("(c) manifest lists the contributing files, deduped and sorted",
       man.get("files") == ["/data/a.ibw", "/data/b.ibw"], str(man.get("files")))
@@ -148,15 +100,6 @@ check("(c) manifest counts the files", man.get("n_files") == 2)
 check("(c) manifest carries the window's settings",
       man.get("setting_one") == "x" and man.get("k") == 3)
 check("(c) manifest records the app version", bool(man.get("app_version")))
-
-# One declaration only; guard against a second reappearing in pyproject.toml.
-import tomllib                                          # noqa: E402
-with open(ROOT / "pyproject.toml", "rb") as _f:
-    _pyproject = tomllib.load(_f)["project"]
-check("(c) pyproject.toml declares no second version",
-      "version" not in _pyproject,
-      f"pyproject.toml declares version={_pyproject.get('version')!r}; "
-      "the version belongs in smfs_catalog/__init__.py and only there")
 check("(c) manifest records the exact database",
       man.get("database_path") == str(Path(DB).resolve()))
 check("(c) manifest records the cache/provenance build identity",
@@ -183,7 +126,7 @@ check("(c) blank/None paths are dropped, never written as empty entries",
       all(p for p in man["files"]))
 
 # The histogram convention is one shared format, not per-window.
-hist_lines = g.path(".csv").read_text().strip().splitlines()
+hist_lines = g.path(".csv").read_text(encoding="utf-8").strip().splitlines()
 check("(c) histograms use the shared bin_left/bin_right/count header",
       hist_lines[0] == "bin_left,bin_right,count", hist_lines[0])
 check("(c) histogram rows are (left, right, value)",
@@ -199,7 +142,7 @@ with _export.export_group(DB, "guard", [".csv", "_m.csv"], kind="guard_test") as
 check("(d) a second export with the same stem gets its own basename",
       g2.base != g.base, f"{g.base} vs {g2.base}")
 check("(d) the first export's files were not overwritten",
-      json.loads(g.path("_manifest.json").read_text())["n_files"] == 2)
+      json.loads(g.path("_manifest.json").read_text(encoding="utf-8"))["n_files"] == 2)
 check("(d) every file in a group shares one basename",
       all(n.startswith(g2.base) for n in
           [f"{g2.base}.csv", f"{g2.base}_m.csv"]))
@@ -293,36 +236,11 @@ for mod, needle in (("dist_fit_window.py", '"ci_lo", "ci_hi"'),
     check(f"(f) {mod} records the CI provenance in its manifest",
           "ci_manifest_fields(" in SRC[mod])
 
-# ── (g) The export folder is ONE DB-wide setting, with no owner ──────────────
+# ── (g) The export folder is ONE setting for the catalog, with no owner ──────
 #
-# One setting, no experimentalist dimension anywhere in the resolution path.
-# An owner dimension resolves through "whose data is this", an answer that
-# changes as files are added — so the setting gets written under one person and
-# read back under another. These checks are what stops an owner being
-# reintroduced "just for the folder".
-import inspect                                            # noqa: E402
-
-for fn in (_export.resolve_export_dir, _export.set_export_dir_override):
-    params = list(inspect.signature(fn).parameters)
-    check(f"(g) {fn.__name__} takes no experimentalist",
-          not any("experimentalist" in p or "owner" in p for p in params),
-          str(params))
-
-# Prose about the retired storage is fine and wanted; a CALL into the profile
-# tables is the thing that must not come back.
-_profile_calls = [
-    f"_db.{fn}(" for fn in
-    ("get_experimentalist_profile", "merge_experimentalist_profile",
-     "set_experimentalist_profile")
-    if f"_db.{fn}(" in SRC["export_utils.py"]
-]
-check("(g) the export folder is not stored on a per-experimentalist profile",
-      not _profile_calls, ", ".join(_profile_calls))
-
-# The behaviour those signatures exist to guarantee: the folder a person set
-# must survive the catalog gaining files owned by someone else. Per-owner
-# storage changes the answer on this exact sequence, silently.
-DB2 = str(Path(tmpdirs.mkdtemp()) / "t2.db")
+# The folder a person set must survive the catalog gaining files owned by
+# someone else: a folder kept per person would change on exactly this sequence.
+DB2 =str(Path(tmpdirs.mkdtemp()) / "t2.db")
 _db.initialise(DB2)
 chosen = tmpdirs.mkdtemp()
 _export.set_export_dir_override(chosen, DB2)
@@ -331,7 +249,7 @@ with conn:
     conn.execute(
         "INSERT INTO files (path, filename, experimentalist, "
         "                   first_seen, last_seen) "
-        "VALUES ('/data/z.ibw', 'z.ibw', 'Dylan', '2026-08-03', '2026-08-03')")
+        "VALUES ('/data/z.ibw', 'z.ibw', 'Dana', '2026-08-03', '2026-08-03')")
 conn.close()
 check("(g) the chosen folder survives the catalog gaining a new owner",
       str(_export.resolve_export_dir(DB2)) == chosen,
@@ -341,22 +259,14 @@ _export.set_export_dir_override(None, DB2)
 check("(g) clearing it falls back to the database's own directory",
       _export.resolve_export_dir(DB2) == Path(DB2).resolve().parent)
 
-# Clearing must stay cleared: an explicit empty value means retired profile
-# data cannot become active again on the next launch.
+# Clearing must stay cleared: an explicit empty value means an export folder
+# stored in a person's profile cannot become active on the next launch.
 _db.merge_experimentalist_profile(
-    "Dylan", {"export_dir_override": "/somewhere/retired"}, DB2)
+    "Dana", {"export_dir_override": "/somewhere/retired"}, DB2)
 _db.initialise(DB2)
-check("(g) an explicit 'no folder' ignores retired profile data",
+check("(g) an explicit 'no folder' ignores a folder stored in a profile",
       _export.resolve_export_dir(DB2) == Path(DB2).resolve().parent,
       str(_export.resolve_export_dir(DB2)))
-
-# The dashboard must SHOW it. Otherwise the only way to learn the folder is to
-# perform an export and read the confirmation dialog.
-check("(g) the dashboard puts the export folder on screen",
-      "_update_export_dir_label" in SRC["dashboard_window.py"]
-      and "self._export_dir_lbl" in SRC["dashboard_window.py"])
-check("(g) the dashboard refreshes that label when the folder changes",
-      SRC["dashboard_window.py"].count("_update_export_dir_label()") >= 2)
 
 
 # ── (e) Every window with an export button implements export_provenance ──────

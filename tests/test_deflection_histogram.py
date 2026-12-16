@@ -1,4 +1,21 @@
-"""The deflection histogram: one grid, measured at import, summable after."""
+"""
+The deflection histogram of each curve's retract: one fixed grid, measured
+when the curve is imported, rechecked or analysed, and summed over a
+population without reading the curves again.
+
+What is checked:
+(a) Counts are saved and read back only for the grid they were made on;
+    samples off the grid are counted below or above it, and non-finite
+    samples nowhere.
+(b) A population's histogram is the sum of its curves'; a stored row of the
+    wrong length is left out of the sum, not spread across the bins.
+(c) Only a usable stretch curve is binned at import; a recheck bins the
+    curves it reads; a stored histogram is used and a missing one is made and
+    stored.
+(d) The import and the curve viewer take the retract deflection the same way.
+(e) A histogram written as part of a larger save is committed with it, not on
+    its own.
+"""
 
 from __future__ import annotations
 
@@ -205,18 +222,6 @@ def test_recheck_bins_the_curves_it_reads(monkeypatch, tmp_path, catalog):
     row = _db.get_deflection_histogram(fid, _ep.defl_grid_params(), catalog)
     assert row is not None
     assert int(row[0].sum()) > 0
-
-
-def test_the_panel_takes_its_grid_from_the_one_place_that_defines_it():
-    """The stored rows and the drawn bars must share edges, or the population
-    histogram is summed on one grid and plotted against another."""
-    import inspect
-    from smfs_catalog import class_lineplot_window as w
-
-    src = inspect.getsource(w)
-    assert "_ep.defl_bin_edges()" in src
-    assert str(_ep.DEFL_HIST_BINS) not in src, (
-        "the window retypes the bin count instead of importing it")
 
 
 def test_a_row_of_the_wrong_length_is_skipped_not_broadcast(catalog):

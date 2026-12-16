@@ -6,16 +6,15 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""The dashboard shows what defines a hit, and offers the control that sets it.
+"""The dashboard names the hit criteria in force and offers the button that sets
+them, so no criterion cuts the curves without saying so.
 
-The Hit column reports the gate's verdict. Until now the only way to reach
-the gate was inside Explore Events, so the dashboard stated a consequence and
-offered no route to its cause — and nothing anywhere named the criteria in
-force, which is what made a changed gate something you discovered rather than
-something you were told.
-
-Both halves matter for the same reason: a criterion that cuts a cohort without
-announcing itself turns every count on screen into an unverifiable claim.
+What is checked:
+(a) the dashboard has a "Hit criteria…" button;
+(b) its criteria line names each criterion in force, with the bounds shown
+    on hover;
+(c) with no criteria, the line says every event is a hit;
+(d) when a criterion is cleared, the line follows.
 """
 
 from __future__ import annotations

@@ -1,0 +1,115 @@
+# Copyright (C) 2026 Joseph Hamill
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version. See the LICENSE file in the
+# repository root, or <https://www.gnu.org/licenses/>.
+
+"""
+Each file filter selects the files it says, and the dashboard scope selects
+the same files as the filter it is turned into.
+
+The catalog here holds three files: a (read and usable), b (the same bytes as
+a) and c (a file that could not be read as a curve).
+
+What is checked:
+(a) the file list with no filter holds every file; asking for unique files
+    drops the copy; filters combine;
+(b) a folder filter returns the files under that folder, and none for
+    another folder;
+(c) the value lists the dashboard offers in its filters, each value with its
+    count of files, count only readable, usable, unique files, whatever the
+    filter asks for, and each list is narrowed by the other selections but
+    not by its own;
+(d) the list of measurement dates counts only readable files;
+(e) an empty filter adds no condition, and one list's own selection can be
+    left out of its count;
+(f) the dashboard scope selects the same files as its filter: not the copy,
+    not the unreadable file.
+"""
+from pathlib import Path
+
+import pytest
+
+from smfs_catalog import db, scope
+from smfs_catalog.file_filter import FileFilter
+
+
+# ---- what each filter selects -------------------------------------------------
+
+@pytest.fixture
+def three(catalog):
+    """Three rows: a (parsed, usable), b (duplicate of a), c (unparsed)."""
+    conn = db.get_connection(catalog)
+    try:
+        with conn:
+            for name, date, parse_ok, sha in (
+                    ("a", "2026-01-01", 1, "same"), ("b", "2026-01-02", 1, "same"),
+                    ("c", "2026-01-03", 0, "other")):
+                db.upsert_file(
+                    {"path": f"/data/{name}.ibw", "filename": f"{name}.ibw",
+                     "first_seen": "2026-01-01", "last_seen": "2026-01-01",
+                     "technique": "SMFS", "measured_date": date,
+                     "parse_ok": parse_ok, "content_sha256": sha},
+                    catalog, conn=conn)
+                conn.execute("UPDATE files SET experimentalist='Alice' WHERE filename=?",
+                             (f"{name}.ibw",))
+    finally:
+        conn.close()
+    return catalog
+
+
+def _names(rows):
+    return sorted(r["filename"] for r in rows)
+
+
+def test_list_files_takes_the_filter_as_its_second_argument(three):
+    assert _names(db.list_files(three)) == ["a.ibw", "b.ibw", "c.ibw"]
+    assert _names(db.list_files(three, None)) == ["a.ibw", "b.ibw", "c.ibw"]
+    assert _names(db.list_files(three, FileFilter(unique=True))) == ["a.ibw", "c.ibw"]
+    assert _names(db.list_files(three, FileFilter(users=["Alice"], parse_ok=True,
+                                                  unique=True))) == ["a.ibw"]
+
+
+def test_list_files_flt_alone_scopes_a_directory(three):
+    d = str(Path(db.normalize_path("/data/a.ibw")).parent)
+    rows = db.list_files(db_path=three, flt=FileFilter(directory=d))
+    assert _names(rows) == ["a.ibw", "b.ibw", "c.ibw"]
+    other = str(Path(d) / "elsewhere")
+    assert db.list_files(db_path=three, flt=FileFilter(directory=other)) == []
+
+
+def test_facet_options_force_parsed_usable_unique_whatever_the_filter_says(three):
+    # b is a duplicate and c is unparsed, so only a is counted, even when the
+    # filter asks for the opposite: those three rules are not the caller's.
+    wide = FileFilter(parse_ok=False, usable=False, unique=False)
+    assert db.get_facet_options(three, wide)["users"] == [("Alice", 1)]
+    assert db.get_facet_options(three, FileFilter())["users"] == [("Alice", 1)]
+
+
+def test_facet_options_cascade_through_the_filter(three):
+    facets = db.get_facet_options(three, FileFilter(date_from="2026-02-01"))
+    assert facets["users"] == []                       # a is before the range
+    facets = db.get_facet_options(three, FileFilter(users=["Alice"]))
+    assert facets["users"] == [("Alice", 1)]           # a facet ignores its own selection
+
+
+def test_distinct_dates_keep_only_parsed_files_whatever_the_filter_says(three):
+    expected = [("2026-01-01", 1), ("2026-01-02", 1)]  # c is unparsed
+    assert db.get_distinct_dates(three, FileFilter()) == expected
+    assert db.get_distinct_dates(three, FileFilter(parse_ok=False)) == expected
+    assert db.get_distinct_dates(three, FileFilter(users=["Bob"])) == []
+
+
+def test_clauses_for_an_empty_filter_are_empty_and_exclude_facet_is_honoured():
+    assert db._file_filter_clauses(FileFilter()) == ([], [])
+    kept, _ = db._file_filter_clauses(FileFilter(users=["A"]))
+    dropped, _ = db._file_filter_clauses(FileFilter(users=["A"]), exclude_facet="users")
+    assert kept and not dropped
+
+
+def test_scope_to_query_matches_what_the_scope_selects(three):
+    s = {**scope.new_scope(), "users": ["Alice"]}
+    rows = db.list_files(three, scope.scope_to_query(s))
+    assert _names(rows) == ["a.ibw"]               # not the duplicate, not the unparsed

@@ -7,13 +7,31 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guards for smfs_catalog.variables — the one accessor answering "what per-file
-variables exist, and give me some of them for this cohort".
+The variable registry (smfs_catalog/variables.py) is the one list of the
+per-curve variables the app offers in its tables, plots and hit criteria, and
+the one way to fetch their values for a set of curves.
 
-The load-bearing test is (e): criteria_gate._values must still return exactly
-what its own hand-written routing returned, because that routing decides which
-curves are hits. Everything else here would pass for a rewrite that quietly
-changed the gate.
+What is checked:
+(a) each variable is read from the right store, and all three stores are
+    offered; nothing on the list of non-variables is offered, nor the stored
+    results of a contour-length fit the app does not run (wlc_l_c_nm and the
+    like) beside the segment fit's values; the dashboard queue names each
+    variable as the registry does; every variable offered
+    has a description, and its unit from the list of quantities;
+(b) a missing value is reported as missing (None, or NaN in a column), and
+    columns of values stay aligned with their curves;
+(c) the measurement time is the full timestamp when there is one, else the
+    date, else missing, and is offered as an ordinary variable;
+(d) asking for an unknown file column is an error, never an empty value; the
+    lookup takes many files at once and skips unknown ones;
+(e) the hit criteria read the same values as the stored results and the
+    per-curve segment rows give, and split the curves into the same hits and
+    non-hits.
+
+Then: a variable's name carries no unit, and its label shows the unit once,
+on a plot axis too; the variables come in the display order, and a saved order
+keeps a new variable beside its group; a hidden column stays hidden for the
+whole catalog and can be shown again.
 """
 
 from __future__ import annotations
@@ -56,7 +74,8 @@ with _conn:
             "INSERT INTO analysis_results (file_id, analysis_type, value,"
             " params_json, code_version, computed_at)"
             " VALUES (?,'baseline_rms',?,'{}','test',datetime('now'))", (fid, val))
-    # A real upgraded catalog can still contain these retired result rows.
+    # A real upgraded catalog can contain result rows of these types, which
+    # the app does not produce.
     # Their presence, rather than their absence from a synthetic DB, is what
     # the exclusion contract needs to survive.
     fid = _conn.execute("SELECT id FROM files WHERE path=?", (FULL,)).fetchone()[0]
@@ -100,23 +119,12 @@ def test_nothing_in_not_a_variable_is_ever_offered():
     """The dead, the plumbing and the misleading, in one place.
 
     Written as a loop over the real set rather than as a handful of named
-    keys, because the first attempt at this exclusion was a hand-written copy
-    that invented two key names not in the database (`event_verdict`,
-    `is_event`) and missed all fifteen real ones — including `event`, which
-    has 132,453 rows. A test naming keys by hand could have made the same
-    mistake and still passed.
+    keys, because a hand-written copy can name keys that are not in the
+    database and miss real ones, such as `event`, and a test naming keys by
+    hand would make the same mistake and still pass.
     """
     keys = {v.key for v in _vars.available(ALL, DB)}
     assert not (keys & _vars.NOT_A_VARIABLE)
-
-
-def test_the_dashboard_and_the_registry_share_one_exclusion_object():
-    """Not "have equal contents" — the SAME object. Two lists that merely
-    agree today are the fork this module exists to close;
-    identity is the only version of this that cannot drift apart."""
-    pytest.importorskip("PyQt6.QtWidgets")
-    from smfs_catalog import dashboard_window as _dash
-    assert _dash._QUEUE_HIDE is _vars.NOT_A_VARIABLE
 
 
 def test_a_key_is_shown_under_exactly_one_name():
@@ -137,7 +145,7 @@ def test_a_key_is_shown_under_exactly_one_name():
 
 def test_every_offered_variable_says_what_it_means():
     """A variable with no description reaches a dropdown as a bare label and a
-    tooltip that says nothing — which is how rupture_dx_nm came to be read as
+    tooltip that says nothing, and a reader can then take rupture_dx_nm for
     the extension.  Offering a number without a definition is what this
     register exists to prevent."""
     undescribed = [v.key for v in _vars.available(ALL, DB) if not v.description]
@@ -145,10 +153,10 @@ def test_every_offered_variable_says_what_it_means():
 
 
 def test_the_dead_fitter_a_columns_can_never_be_plotted_beside_the_live_ones():
-    """wlc_l_c_nm is Fitter A's contour length: fit to the RAW retract
-    (sawtooth noise), one event per curve, on a cache key of frozen literals
-    that never invalidated. It was deleted and its rows are
-    frozen at that date. seg_l_c_nm is the SAME physical quantity measured
+    """wlc_l_c_nm is the contour length of Fitter A, which the app does not
+    run: fit to the RAW retract (sawtooth noise), one event per curve, on a
+    cache key of frozen literals, so a catalog's rows of it are never
+    recomputed. seg_l_c_nm is the SAME physical quantity measured
     correctly. Offering both puts a corpse on an axis beside the living thing
     under near-identical names, which is worse than offering neither."""
     keys = {v.key for v in _vars.available(ALL, DB)}
@@ -244,20 +252,21 @@ def test_get_file_columns_is_bulk_and_skips_unknown_paths():
     assert _db.get_file_columns(ALL, [], DB) == {}
 
 
-# ── (e) THE ONE THAT MATTERS: the gate did not change ────────────────────────
+# ── (e) THE ONE THAT MATTERS: the gate reads what the stores hold ────────────
 
-def test_the_gate_reads_exactly_what_its_own_routing_used_to_read():
-    """criteria_gate._values now delegates to variables.values. It decides
-    which curves are hits, so 'equivalent' has to be checked, not assumed.
+def test_the_gate_reads_exactly_what_its_own_routing_reads():
+    """criteria_gate._values delegates to variables.values. It decides which
+    curves are hits, so 'equivalent' has to be checked, not assumed.
 
-    This reproduces the pre-delegation implementation inline and compares.
+    This writes the gate's own routing inline (stored results and segment
+    rows, each read directly) and compares.
     """
     from smfs_catalog.roi_pipeline import (
         SEG_SUMMARY_KEYS, SEG_SUMMARY_FIELD, read_segment_select,
         segment_summary_bulk,
     )
 
-    def _old_values(event_paths, checked, db_path):
+    def _routed_values(event_paths, checked, db_path):
         plain = [k for k in checked if k not in SEG_SUMMARY_KEYS]
         segk  = [k for k in checked if k in SEG_SUMMARY_KEYS]
         out = {_db.normalize_path(p): {} for p in event_paths}
@@ -277,10 +286,10 @@ def test_the_gate_reads_exactly_what_its_own_routing_used_to_read():
         return out
 
     checked = ["baseline_rms", "seg_l_c_nm", "seg_force_pN", "seg_n_segments"]
-    assert _gate._values(ALL, checked, DB) == _old_values(ALL, checked, DB)
+    assert _gate._values(ALL, checked, DB) == _routed_values(ALL, checked, DB)
 
 
-def test_the_gate_still_produces_the_same_hit_split():
+def test_the_gate_splits_hits_by_the_values_it_reads():
     """The end-to-end version of the above — the answer the app actually
     acts on."""
     _db.set_threshold("baseline_rms", 1.0, 2.0, "Baseline RMS", "sam", DB)

@@ -7,14 +7,31 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-The synthetic curves in curve_factory are fit to characterise the pass-1
-analysis code on: deterministic, and each variant does what its name says when
-run through the real functions (analyse_curve, compute_curve_events_coords,
-fit_segments inside it) under default parameters and all three rupture
-algorithms.  A snapshot taken on curves where nothing is detected would pin
-nothing, so these checks pin that contact is found, events are detected and
-segments are fitted.
+The synthetic curves of curve_factory, on which the analysis results are
+recorded (tests/recorded_curve_results.py) and the windows are opened: each is
+the same on every run, and each does what its name says when run through the
+real analysis (analyse_curve, compute_curve_events_coords, fit_segments inside
+it) with default parameters and each rupture algorithm.  A record taken on
+curves where nothing is found would hold nothing, so these checks make sure
+contact is found, events are detected and segments are fitted.
+
+What is checked:
+(a) The six variants are the expected ones; each is the same on every call,
+    whatever the global random seed; the noisy one is noisier than the clean
+    one.
+(b) Each curve has an approach and a retract, a spring constant and a sample
+    rate.
+(c) Contact and snap-off are found, and the invOLS is the one the curve was
+    made with.
+(d) Each variant has the ruptures and outer events its name says; every
+    segment of an event variant is fitted, with a rupture force above 50 pN;
+    the flat variant has no segment; on the two-rupture variant the fitted
+    contour lengths are those the curve was made from.  On Windows the pair
+    curve_factory.ROUNDING_DECIDES is expected to fail (it still runs).
+(e) The two-outer-events variant has one rupture in each event, the first one
+    first, and the cantilever returns near zero force between them.
 """
+import sys
 from functools import lru_cache
 
 import numpy as np
@@ -29,11 +46,11 @@ from smfs_catalog.rupture_algorithms import RUPTURE_ALGORITHMS
 ALGORITHMS = list(RUPTURE_ALGORITHMS)
 # variant -> number of ruptures it is built to have
 EXPECTED_RUPTURES = {"one_rupture": 1, "two_rupture": 2, "flat": 0, "noisy_two_rupture": 2,
-                     "two_outer_events": 2}
+                     "two_outer_events": 2, "rising_two_rupture": 2}
 # variant -> number of ROIs (outer events) the detector finds; the others have one
 # ROI when they have ruptures at all
 EXPECTED_ROIS = {"one_rupture": 1, "two_rupture": 1, "flat": 0, "noisy_two_rupture": 1,
-                 "two_outer_events": 2}
+                 "two_outer_events": 2, "rising_two_rupture": 1}
 ARRAY_FIELDS = ("piezo_appr", "defl_appr", "piezo_retr", "defl_retr")
 
 
@@ -56,7 +73,7 @@ def _segments(coords):
     return [s for roi in coords.events.rois for s in roi.segments]
 
 
-def test_the_variants_are_the_plans_four_plus_the_two_outer_event_curve():
+def test_the_variants_are_the_ones_expected():
     assert set(cf.VARIANTS) == set(EXPECTED_RUPTURES)
 
 
@@ -114,8 +131,11 @@ def test_variant_has_the_number_of_ruptures_its_name_says(variant, algorithm):
 
 @pytest.mark.parametrize("algorithm", ALGORITHMS)
 @pytest.mark.parametrize(
-    "variant", ["one_rupture", "two_rupture", "noisy_two_rupture", "two_outer_events"])
-def test_event_variants_get_every_segment_fitted_with_a_force(variant, algorithm):
+    "variant", ["one_rupture", "two_rupture", "noisy_two_rupture", "two_outer_events",
+                "rising_two_rupture"])
+def test_event_variants_get_every_segment_fitted_with_a_force(variant, algorithm, request):
+    if (variant, algorithm) == cf.ROUNDING_DECIDES and sys.platform == "win32":
+        request.applymarker(pytest.mark.xfail(strict=False, reason=cf.ROUNDING_DECIDES_REASON))
     _, coords = _analyse(variant, algorithm)
     segments = _segments(coords)
     assert len(segments) == EXPECTED_RUPTURES[variant]

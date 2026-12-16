@@ -7,12 +7,29 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Pass-1 step d3 behaviour pins: what the five windows do with the labels, units,
-caption, provenance, paths and database they are given.
+What the plot windows do with the labels, units, caption, provenance, curve
+list and catalog they are given: the axes show them and the export records
+them.
 
-Written through the small adapters below, which were switched from the old
-keyword API to the AxisLabels / HistView / ExportContext / FitContext / HistGrid
-form when d3 landed.  The tests themselves did not change.
+The windows are the mean-curve window, the PCA window and its pop-outs, the
+GMM fit with its scatter, and the distribution fit. The adapters at the top
+of the file are the only place that knows how these windows are built.
+
+What is checked:
+(a) mean curve: the export records the title, axis labels and units, caption,
+    ranges and z-clip, and keeps what the parent window recorded; the axes
+    carry the labels and units; the image is the square root of the counts,
+    clipped at the colour scale's top; the WLC button appears only on a
+    physical (not normalized) histogram, and the trace overlay only when there
+    are curves and a way to draw them;
+(b) PCA: the export records the grid, caption and the parent window's
+    entries; the Total and cluster pop-outs inherit them, and a cluster
+    pop-out records its cluster and its curves;
+(c) GMM fit: the scatter's axes carry the labels and units, and the export
+    names the two variables and the caption;
+(d) distribution fit: the export names the variable, its units and the
+    caption;
+(e) both fit windows keep the catalog and curve list they were given.
 """
 from __future__ import annotations
 
@@ -47,7 +64,7 @@ def _overlay(path):
     return None
 
 
-# -- adapters: the only place that knows today's keyword API -------------------
+# -- adapters: the only place that knows the windows' keyword API --------------
 
 def _mean_curve(counts, **kw):
     """kw: title, x_range, f_range, x_label, f_label, x_unit, f_unit, caption,

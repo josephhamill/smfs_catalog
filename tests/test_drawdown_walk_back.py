@@ -1,8 +1,25 @@
-"""The drawdown walk-back algorithm, and fit_segments running it.
+"""
+The drawdown walk-back rupture algorithm, alone and run by the segment fit
+(fit_segments).
 
-A clean ramp with a fall of several samples has one right answer: the last
-sample still on the ramp.  The status must say when an answer rests on
-something other than a sample found at ramp height below a real top.
+On a clean ramp followed by a fall of several samples there is one right
+answer: the last sample still on the ramp.  The status says when an answer
+rests on anything other than a sample found at ramp height below a real top.
+
+What is checked:
+(a) The algorithm finds that sample, ignores a larger fall outside its search
+    region, works on a short segment and says so, and gives no answer when
+    there are too few samples to measure the noise on.
+(b) Its status names what the answer rests on: the top itself, a top on the
+    edge of the region, or a fall smaller than the noise margin.
+(c) The low-pass maximum stays first in the list of algorithms (the position
+    a stored setting of 0 means), and the walk-back lists its two settings.
+(d) The segment fit uses the algorithm in force.  Under the walk-back, the
+    segment ends at the point found, and the force, the chain fit and the
+    loading slopes come from the raw signal, whatever the low-pass signal
+    holds.  Under the low-pass maximum, the segment ends at the rupture's rise
+    and the force comes from the low-pass signal.
+(e) The plots draw the signal each algorithm fits on.
 """
 
 from types import SimpleNamespace

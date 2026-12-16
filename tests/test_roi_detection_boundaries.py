@@ -1,3 +1,12 @@
+"""
+The detection signals (the derivative d1, which the rupture search reads) on
+curves at the edge of what can be analysed.
+
+What is checked:
+(a) A smoothing window longer than the curve is shortened to fit it.
+(b) A curve of fewer than 3 samples, or a retract and piezo of different
+    lengths, is refused with an error that says why.
+"""
 import numpy as np
 import pytest
 

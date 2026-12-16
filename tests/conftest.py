@@ -1,11 +1,38 @@
-"""Shared test fixtures.
+"""Shared test setup and fixtures.
+
+No test may touch a person's own catalog.  The app opens its default catalog
+whenever code is not told which one to use, so the default is pointed here at
+a folder that does not exist: code that falls back on it cannot open anything.
+This runs before smfs_catalog.db is imported, because db reads the path once,
+at import.
+
+Windows are drawn off screen, and one Qt application lives for the whole run.
+Qt allows one at a time, and Python discards one that only a finished test
+held, after which building the next window crashes the interpreter.
 
 `catalog` is the shared mock catalog: a real-schema database in a temp folder,
 built by db.initialise.  `add_files` puts a known number of file rows in it.
 """
+import os
+
 import pytest
 
-from smfs_catalog import db
+import tmpdirs
+
+os.environ["SMFS_DB_PATH"] = os.path.join(
+    tmpdirs.mkdtemp(prefix="smfs-no-default-"), "absent", "smfs_catalog.db")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication                     # noqa: E402
+
+from smfs_catalog import db                                  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def qt_application():
+    """The one Qt application, held until the last test has finished."""
+    app = QApplication.instance() or QApplication([])
+    yield app
 
 
 @pytest.fixture

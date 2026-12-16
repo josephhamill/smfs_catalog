@@ -6,13 +6,28 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
-"""User-set parameter limits on a distribution fit.
+"""
+Limits the user sets on the parameters of a distribution fit.
 
-A limit is prior information the user supplied. These tests pin the three
-things that makes true of the numbers downstream of it: the fit honours the
-limit, the reported interval narrows because every bootstrap refit honours it
-too, and a fit that never touches its limits is bit-for-bit the fit it would
-have been without them.
+A limit is prior information the user supplied.  The fit honours it and says
+when it stopped there; every bootstrap draw honours it too, so the interval is
+conditional on the limit; and a limit the fit never reaches leaves the fit
+where it was, to the solver's tolerance.
+
+What is checked:
+(a) On skewed data, a Gaussian fitted without limits puts its mean below zero;
+    a lower limit of zero keeps it at zero or above, and the fit is flagged as
+    resting on that limit.  A limit the fit never reaches is not flagged.
+(b) No limit, or a limit the fit stays clear of, gives the same fit; a limit
+    changes only the parameter it names.
+(c) A limit replaces the automatic one, so it may also widen it, and the fit
+    can then move to an absurd solution the automatic limit kept it from.
+(d) An impossible limit (a minimum above its maximum, or above the automatic
+    maximum) is refused, not repaired; the first names the parameter.
+(e) A limit the fit rests on narrows the bootstrap interval, and no draw
+    crosses it.
+(f) Each limit lines up with its own fitted parameter, components with no
+    limits included.
 """
 
 from __future__ import annotations

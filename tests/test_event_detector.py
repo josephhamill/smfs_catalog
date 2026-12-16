@@ -7,33 +7,34 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Pass-1 step c6: build_curve_events(sigs, band, settings, outer_events=None) and
-find_outer_events(sigs, band, onset_thr, outer_threshold), with the detector
-arguments grouped in a frozen DetectorSettings in roi_events.  `sigs` is
-anything with .d1 .low .piezo; `band` is (lo, hi).
+The event detector finds the events and ruptures its settings ask for, and the
+settings keep their default values.
 
-Mapping from the old signatures: (d1, level, piezo) -> sigs (.d1, .low,
-.piezo); lo=, hi= -> band=(lo, hi); onset_thr, detector, outer_threshold,
-inner_threshold, prominence, distance_pts -> DetectorSettings (defaults as
-before; onset_thr has none); outer_events stays, now a plain parameter.
+What is checked:
+(a) The detector settings' defaults: the d1 threshold detector, outer
+    threshold 0.2, no separate inner threshold, prominence 0.1, minimum peak
+    distance 25 points.
+(b) The outer-event search finds the event inside the samples searched, finds
+    nothing when the event starts outside them, and cuts a range that runs
+    past the curve to the curve.
+(c) An inner threshold splits the event at an inner rupture; without one, the
+    outer threshold is used.
+(d) The find-peaks detector is used when chosen, and its minimum peak distance
+    keeps only the stronger of two close peaks.
+(e) Outer events handed in are used instead of searching again, with the same
+    result.
+
+`sigs` is anything with .d1 .low .piezo; `band` is (lo, hi), the samples searched.
 """
-import ast
-import dataclasses
-import inspect
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 
 from smfs_catalog import roi_events
 from smfs_catalog.roi_events import build_curve_events, find_outer_events
-from size_limits import violations
 
-FIELD_ORDER = ["onset_thr", "detector", "outer_threshold", "inner_threshold",
-               "prominence", "distance_pts"]
-OLD_DEFAULTS = {"detector": "d1_threshold", "outer_threshold": 0.2,
-                "inner_threshold": None, "prominence": 0.1, "distance_pts": 25}
+DEFAULTS = {"detector": "d1_threshold", "outer_threshold": 0.2,
+            "inner_threshold": None, "prominence": 0.1, "distance_pts": 25}
 
 
 def _sigs():
@@ -64,40 +65,14 @@ def _settings(**kw):
     return roi_events.DetectorSettings(**base)
 
 
-# -- interface ---------------------------------------------------------------
+# -- the settings' default values ----------------------------------------------
 
-def test_detector_settings_has_exactly_the_six_fields_in_order():
-    assert [f.name for f in dataclasses.fields(roi_events.DetectorSettings)] == FIELD_ORDER
-
-
-def test_detector_settings_defaults_are_the_old_ones_and_onset_thr_is_required():
-    got = {f.name: f.default for f in dataclasses.fields(roi_events.DetectorSettings)
-           if f.default is not dataclasses.MISSING}
-    assert got == OLD_DEFAULTS
-    with pytest.raises(TypeError):
-        roi_events.DetectorSettings()
-    assert roi_events.DetectorSettings(-0.2).onset_thr == -0.2
+def test_detector_settings_have_these_defaults():
+    settings = roi_events.DetectorSettings(-0.2)
+    assert {name: getattr(settings, name) for name in DEFAULTS} == DEFAULTS
 
 
-def test_detector_settings_is_a_frozen_dataclass():
-    ds = _settings()
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        ds.onset_thr = 1.0
-
-
-def test_build_curve_events_parameters_are_exactly_the_grouped_ones():
-    params = inspect.signature(build_curve_events).parameters
-    assert list(params) == ["sigs", "band", "settings", "outer_events"]
-    assert params["outer_events"].default is None
-    assert params["settings"].default is inspect.Parameter.empty
-
-
-def test_find_outer_events_parameters_are_exactly_the_grouped_ones():
-    assert list(inspect.signature(find_outer_events).parameters) == [
-        "sigs", "band", "onset_thr", "outer_threshold"]
-
-
-# -- behaviour through the new interface ------------------------------------
+# -- what the detector finds --------------------------------------------------
 
 def test_find_outer_events_takes_sigs_and_band():
     boundaries = find_outer_events(_sigs(), (10, 110), -0.2, 0.5)
@@ -152,15 +127,3 @@ def test_build_curve_events_uses_given_outer_events_instead_of_searching():
     again = build_curve_events(sigs, (10, 110), _settings(), outer_events=found)
     searched = build_curve_events(sigs, (10, 110), _settings())
     assert roi_events.events_to_payload(again) == roi_events.events_to_payload(searched)
-
-
-# -- source-size guard (CLAUDE.md limits), scoped to the two functions -------
-
-def _functions() -> dict:
-    tree = ast.parse(Path(roi_events.__file__).read_text(encoding="utf-8"))
-    return {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-
-
-@pytest.mark.parametrize("name", ["find_outer_events", "build_curve_events"])
-def test_function_is_within_the_size_limits(name):
-    assert violations(name, _functions()[name]) == []

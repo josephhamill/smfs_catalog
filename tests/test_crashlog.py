@@ -7,32 +7,28 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: the crash log actually catches crashes.
+The crash log records how every run ended, and every error the app catches.
 
-The bug this guards against is a logger that looks installed and writes
-nothing when it matters.  So the three fatal cases are tested by CRASHING A
-REAL SUBPROCESS, not by calling the hooks directly — calling _excepthook()
-by hand would pass even if sys.excepthook were never assigned, which is
-precisely the failure mode.
+Each fatal case crashes a real child Python process, because calling the
+crash hooks by hand would pass even if they were never installed.
 
-The contract under test:
-(a) a clean run writes SESSION START and then CLEAN EXIT.
-(b) a hard fault (segfault) writes a C-level traceback — the case that
-    otherwise leaves no traceback, no oomd record, no core and no apport
-    report.  This is the only writer that survives the interpreter dying.
-(c) an unhandled Python exception writes a Python traceback.
-(d) an unhandled exception on a plain thread does too — sys.excepthook never
-    sees those, so it needs its own hook, and the analysis work in this app
-    runs off the GUI thread.
-(e) NONE of (b)-(d) write CLEAN EXIT.  This is the "on sight" property: a
-    START with no matching CLEAN EXIT is a process that did not come back.
-    A logger that marked every ending clean would be worse than useless.
-(f) mark_clean_exit() is idempotent — a shutdown path firing twice cannot
-    forge a second, tidier ending.
-(g) the log rotates at install, keeping the old generation.
-
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_crashlog.py
+What is checked:
+(a) a clean run writes SESSION START, then CLEAN EXIT;
+(b) a hard crash (a segmentation fault) writes the stack of the crashing
+    thread;
+(c) an unhandled Python error writes its traceback;
+(d) an unhandled error on a background thread does too, with the thread's
+    name; the analysis runs on such threads;
+(e) none of (b)-(d) writes CLEAN EXIT, so a SESSION START with no CLEAN EXIT
+    is a run that crashed;
+(f) CLEAN EXIT is written once, however often shutdown asks for it;
+(g) a log over its size limit is renamed crash.log.1, with its content, when
+    the app starts, and a new log begins;
+(h) an error the app catches and reports is written as HANDLED EXCEPTION,
+    with the process id, the thread, what was being done and the traceback,
+    and is not counted as a crash;
+(i) reporting a caught error when no log is open does nothing and does not
+    fail.
 """
 import os
 import subprocess
@@ -44,8 +40,7 @@ sys.path.insert(0, _ROOT)
 
 from smfs_catalog import crashlog
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 import tmpdirs                                              # noqa: E402
 

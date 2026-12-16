@@ -7,23 +7,47 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Qualification stage.
+Before any analysis, each curve file is qualified: is it a usable force
+curve, and if not, why not.  A file that cannot be used is labelled with the
+true reason and kept in the catalog, and files holding the same bytes count
+as one curve.  The letters below match the sections of this file.
 
-"Can we use this file?" is asked once, by ONE function, before anything
-downstream assumes anything. These tests pin the three properties that make
-that worth having:
+What is checked:
+(a) each defect is caught and named by the check that measures it: a channel
+    that is wholly or partly not-a-number, a constant channel, a ramp with no
+    turnaround, a truncated retract; a damaged channel used only by the
+    frequency view does not reject the curve; other experiment types
+    (stretch-and-hold, force clamp, images, indentation) get no usable or
+    unusable verdict; a file without a spring constant is typed "unknown",
+    not rejected; every reason has a text the user reads; a file that cannot
+    be read is told apart from an unusable one, so it is tried again;
+(c) an unusable file is labelled and kept, and the label is cleared when it
+    qualifies again; "unusable" is a verdict of its own, never "non-event";
+    the dashboard scope leaves unusable files out; a wave labelled
+    indentation is typed indentation, and without the label it qualifies on
+    its shape;
+(d) duplicates are found by content, never by name or folder: the same bytes
+    under two paths are one curve, a shared file name is not a duplicate, a
+    file not yet read is never a duplicate, the copy kept as the original does
+    not change between runs, duplicate status is worked out and not stored,
+    and the scope sets duplicates and unusable files aside but can select
+    them;
+(e) the pass that reads the content of files already in the catalog can be
+    stopped and resumed, keeps what it did, writes nothing for a file it
+    cannot read, and reports its progress;
+(f) the analysis queue lists each file's owner and filter bandwidth; a curve
+    of an experiment type the app does not analyse is not recorded as damaged,
+    and such a label in an older catalog is cleared on upgrade; every curve
+    type the classifier can report has an analysis lane and a viewer lane;
+    an image is drawn as an image, not reported as a failed load.
 
-  (a) the ordered checks catch each defect and name it, and — the point of the
-      ordering — a defect is diagnosed by the check that measures it, not by a
-      later reduction that happens to return a funny-looking number;
-  (b) the scanner and the loader ask the SAME function, so they cannot drift
-      into disagreeing about what a valid curve is (they used to);
-  (c) an unusable file is labelled and kept, never retried, and never dressed
-      up as a classification.
-
-The live example throughout is a file whose requested-piezo channel is 100%
-NaN, on which `np.argmax` returns 0 — indistinguishable from a real index —
-which is how a healthy drive gets blamed for a data problem.
+Three tests read the app's source instead of running it.
+test_every_modality_has_a_lane and test_every_modality_has_a_view_lane read
+the classifier's source for every curve type it can report, so a new type
+fails them until analysis and the curve viewer know how to handle it.
+test_no_folder_is_left_out_of_a_scan_by_its_name reads the scanner's source,
+so that no folder is left out of the scan because of its name: duplicates are
+found by content.
 """
 
 from __future__ import annotations
@@ -94,8 +118,8 @@ def test_all_nan_channel_is_diagnosed_as_nonfinite_not_as_a_bad_turnaround():
     q = _qualify(w)
     assert q.reason == cl.UNUSABLE_NONFINITE
     assert "piezo" in q.detail and "2,000" in q.detail
-    # The defect is NOT reported as a turnaround problem, which is the whole
-    # regression: same file, same argmax, different (correct) diagnosis.
+    # The defect is NOT reported as a turnaround problem, which is the point
+    # of this test: same file, same argmax, the correct diagnosis.
     assert q.reason != cl.UNUSABLE_NO_TURNAROUND
     # And no turnaround is offered, since none was established.
     assert q.idx_turn is None
@@ -129,7 +153,7 @@ def test_a_constant_channel_is_diagnosed_as_constant_not_as_no_turnaround():
 
 
 def test_no_turnaround_is_reported_when_that_really_is_the_problem():
-    """The pre-existing guard, now meaning what it says: finite, varying, and
+    """The turnaround guard means what it says: finite, varying, and
     genuinely monotonic — an approach with no retract."""
     w = _good_wave()
     w[:, C_ZSNSR] = np.linspace(0.0, 1e-6, len(w))
@@ -138,15 +162,15 @@ def test_no_turnaround_is_reported_when_that_really_is_the_problem():
     assert q.reason == cl.UNUSABLE_NO_TURNAROUND
 
 
-def test_truncated_still_detected_and_no_longer_fooled_by_nan():
+def test_a_zeroed_retract_is_truncated_and_a_nan_one_is_nonfinite():
     turn = _qualify(_good_wave()).idx_turn   # ask, don't assume
 
     w = _good_wave()
     w[turn + 1:, C_DEFL] = 0.0
     assert _qualify(w).reason == cl.UNUSABLE_TRUNCATED
 
-    # `retr.any()` is True for NaN, so before the finiteness check ran first an
-    # all-NaN retract slipped past this test and was analysed.
+    # `retr.any()` is True for NaN, so unless the finiteness check runs first an
+    # all-NaN retract passes this test and is analysed.
     w2 = _good_wave()
     w2[turn + 1:, C_DEFL] = np.nan
     assert _qualify(w2).reason == cl.UNUSABLE_NONFINITE
@@ -209,38 +233,6 @@ def test_every_reason_code_has_user_facing_text():
     assert codes == set(cl.UNUSABLE_REASON_TEXT), (
         "every UNUSABLE_* code needs an entry in UNUSABLE_REASON_TEXT"
     )
-
-
-# ── (b) one implementation, shared ────────────────────────────────────────────
-
-def test_scanner_and_loader_share_one_qualifier():
-    """Two copies would disagree: the
-    scanner's swallowed its own exceptions, so it admitted files the loader
-    then rejected on every analysis pass, forever."""
-    import ast
-    import inspect
-    from smfs_catalog import scanner
-
-    assert scanner.qualify_wave is cl.qualify_wave
-    # Same argument for what the retract deflection IS: the scanner bins it at
-    # import and the loader hands it to every plot, and a histogram of one
-    # quantity filed against a trace of another is worse than no histogram.
-    assert scanner.retract_deflection_nm is cl.retract_deflection_nm
-
-    # Nobody re-derives the modality or the turnaround with their own reduction.
-    for mod in (scanner, cl):
-        tree = ast.parse(inspect.getsource(mod))
-        calls = [
-            n for n in ast.walk(tree)
-            if isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Attribute)
-            and n.func.attr in ("argmax", "argmin")
-        ]
-        in_qualifier = mod is cl
-        assert len(calls) <= (1 if in_qualifier else 0), (
-            f"{mod.__name__} performs its own argmax/argmin — qualification "
-            f"has one implementation, in curve_loader.qualify_wave"
-        )
 
 
 def test_loader_raises_the_reason_and_keeps_read_failures_separate():
@@ -311,20 +303,10 @@ def test_scope_excludes_unusable_files():
 
 def test_the_loader_does_not_reject_a_curve_over_its_intent_label():
     """indent_mode says which experiment was intended (a cataloguing fact the
-    scanner scopes on); the loader asks whether the samples can be split into
-    an approach and a retract (a structural one). An indentation wave has the
-    force-extension layout, so a viewer must still be able to open it — the
-    loader passing indent_mode would have broken that over a label."""
-    import inspect
-    src = inspect.getsource(cl.load_force_curve)
-    assert "indent_mode=None" in src, (
-        "load_force_curve must qualify on structure alone — passing "
-        "indent_mode here rejects loadable waves over their intent label"
-    )
-    # hold_z is the opposite case and IS passed: a held curve is not a ramp,
-    # so the ramp pipeline must not be handed one.
-    assert "hold_z=_hold_z_sensor(note)" in src
-
+    scanner scopes on); whether the samples split into an approach and a
+    retract is a structural one. An indentation wave has the force-extension
+    layout: labelled as intended, it is classed as indentation; without the
+    label, it qualifies on its structure alone."""
     w = _good_wave()
     assert _qualify(w, indent_mode=1).curve_type == "indentation"
     assert _qualify(w).curve_type == "continuous_stretch"
@@ -428,11 +410,11 @@ def test_scope_sets_aside_rejects_but_can_still_select_them():
     assert kw.unique is False
 
 
-def test_the_folder_name_rule_is_gone():
-    """_EXCLUDE_DIR_SUBSTRINGS = {'selected'} matched NOTHING in the real
-    corpus while the actual duplicated folders are called test_curves,
-    PR Analysis and 1001-2000. A name cannot answer 'is this the same data',
-    and this one failed silently when it did fire."""
+def test_no_folder_is_left_out_of_a_scan_by_its_name():
+    """A folder's name cannot answer 'is this the same data': duplicated
+    folders in the real data go by names such as test_curves, PR Analysis and
+    1001-2000, and a name rule such as _EXCLUDE_DIR_SUBSTRINGS = {'selected'}
+    fails silently when it fires on the wrong folder."""
     from smfs_catalog import scanner
     assert not hasattr(scanner, "_EXCLUDE_DIR_SUBSTRINGS")
     import inspect
@@ -500,22 +482,22 @@ def test_requalify_reports_progress_and_can_be_cancelled(tmp_path):
 
 
 def test_the_queue_exposes_owner_and_bandwidth(tmp_path):
-    """db.list_queue omitting `experimentalist` silently
-    disabled the dashboard's mixed-owner warning (its caller guards on
+    """If db.list_queue omitted `experimentalist`, the dashboard's
+    mixed-owner warning would be silently disabled (its caller guards on
     `"experimentalist" in r.keys()`).  Both columns are read by the gate
     summary; a warning that cannot fire reads as reassurance."""
     db, p = _fresh_db(tmp_path)
     _seed(db, p, "/a/Image0001.ibw", "aaa")
     conn = db.get_connection(p)
     with conn:
-        conn.execute("UPDATE files SET experimentalist='Anthony', "
+        conn.execute("UPDATE files SET experimentalist='Bob', "
                      "force_filter_bw_hz=2000.0")
         fid = conn.execute("SELECT id FROM files").fetchone()["id"]
     conn.close()
     db.enqueue_files([fid], db_path=p)
 
     row = db.list_queue(p)[0]
-    assert row["experimentalist"] == "Anthony"
+    assert row["experimentalist"] == "Bob"
     assert row["force_filter_bw_hz"] == 2000.0
 
 

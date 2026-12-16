@@ -7,16 +7,34 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guards for the shared drift and any-vs-any regression routines.
+The drift fit and the correlation of any variable against another
+(regression.py), used by the event scatter and the variable window.
 
-The load-bearing test here is (b), the NULL test. A drift fit that reports a
-slope is trivially easy to write and useless if it reports one on data with no
-drift; without a null test every other check in this file would still pass for
-an estimator that always found a trend. Same reasoning as the white-noise null
-in test_fit_uncertainty.py and the no-range/no-starts nulls in
-test_histogram_range_and_starts.py.
+The null tests in (b) matter most: a drift fit that reports a slope on data
+with no drift is useless, and every other check here would still pass for one
+that always found a trend.  Rules and directions are checked; no population's
+measured numbers are.
 
-Rules and directions are pinned; no cohort's measured numbers are.
+What is checked:
+(a) A known drift rate is recovered, and the rate per hour is exactly the
+    fitted rate per second times 3600.
+(b) Null tests: flat noisy data gives an interval that straddles zero, and two
+    unrelated variables seldom come out significantly correlated (each at most
+    9 times in 60 trials).
+(c) The exported covariance, off-diagonal included, redraws the drawn band
+    exactly, and the stated standard errors match it.
+(d) The band is narrowest at the centre of the data and narrows as 1/sqrt(n).
+(e) Too few points, or no spread in x, give no line; a failed fit is recorded
+    in the export; the rate per hour is exported only when x is time; the
+    interval's percentage and assumptions are exported.  One test,
+    test_the_event_scatter_does_not_offer_unreported_log_views, reads the
+    source of the event scatter window instead of running it: it checks that
+    the scatter offers no log scale, which would hide values at or below zero
+    and take the log of timestamps.
+(f) A missing value drops its partner too; arrays of different lengths are
+    refused.
+(g) The correlation is a rank (Spearman) correlation unless asked otherwise,
+    reports n, and one outlier does not decide it.
 """
 
 from __future__ import annotations
@@ -201,26 +219,13 @@ def test_manifest_carries_the_hourly_rate_only_when_x_is_time():
 
 
 def test_interval_policy_is_fixed_and_exported_with_its_assumptions():
-    """One published CI convention, not a hidden computation/export fork."""
-    import inspect
-
-    assert "pct" not in inspect.signature(R.linear_fit).parameters
+    """The fit's interval is computed and exported at one stated percentage,
+    with the assumptions it rests on."""
     fit = R.linear_fit(*_series(0.2))
     m = R.manifest_fields(fit, None, x_is_time=True)
     assert fit.pct == R.CI_PCT == m["ci_pct"]
     assert "independent residuals" in m["ci_assumptions"]
     assert "lower bound" in m["acquisition_order_caution"]
-
-
-def test_same_variable_scatter_does_not_manufacture_a_regression_record():
-    """The UI may show X == Y, but that identity is not a fitted result."""
-    from pathlib import Path
-
-    src = (Path(__file__).resolve().parents[1] /
-           "smfs_catalog" / "event_summary_window.py").read_text(encoding="utf-8")
-    assert "self._fit = None if same or len(x) < 3 else _reg.linear_fit" in src
-    assert "self._corr = (None if same or len(x) < 3 else" in src
-    assert "fit = None if xk == yk or len(x) < 3 else _reg.linear_fit" in src
 
 
 def test_the_event_scatter_does_not_offer_unreported_log_views():

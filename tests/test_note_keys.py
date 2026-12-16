@@ -7,24 +7,26 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard: a wave-note key is read from the line that STARTS with it, and the
-pulling speed is resolved rather than assumed.
+Each setting read from a curve file's note (the list of instrument settings
+saved with each curve) comes from the line that starts with its own name, and
+the pulling speed is given only when the note's speed switches are in the
+combination known to mean it.
 
-Asylum notes carry many keys ending in a shorter key's name — AmpInvOLS beside
-InvOLS, DisplaySpringConstant beside SpringConstant, FMapXYVelocity and
-RetractVelocity beside Velocity, OldForceDist beside ForceDist.  An unanchored
-search matches the tail of any of them, so a file that simply does not carry a
-field comes back holding a lookalike's value.  That is the dangerous direction:
-a blank is visible and recoverable, a force map's stage speed reported as a
-pulling velocity is neither.
+The instrument's notes hold names that end in a shorter name: AmpInvOLS and
+InvOLS, DisplaySpringConstant and SpringConstant, FMapXYVelocity,
+RetractVelocity and Velocity, OldForceDist and ForceDist.  Read by the end of
+the name, a note without a setting would yield a look-alike's value, such as a
+force map's stage speed given as the pulling speed.  A blank can be seen and
+filled in; a wrong value cannot.
 
-The resolver exists for the mirror-image reason.  Three velocity keys and two
-flags describe the ramp, and only one combination of flags has ever been
-observed.  Under any other, the speed is left absent rather than guessed.
-
-Run standalone:
-
-    python tests/test_note_keys.py
+What is checked:
+(a) each setting is read from its own line, even with the look-alike first;
+(b) a note holding only the longer names gives no value;
+(c) a name on the very first line is found;
+(d) a unit written after the number does not hide the number;
+(e) the pulling speed is read under the one combination of the two speed
+    switches seen in real files, and when the switches are absent;
+(f) under any other combination, no speed is given rather than a guess.
 """
 
 from __future__ import annotations

@@ -7,22 +7,28 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: ONE profile, ONE seed, ONE inheritance rule.
+Each experimentalist's settings, both the analysis parameters and the 2DH view
+settings, start from one lab default stored in the catalog.  A person who has
+not tuned a setting gets that stored default, not a value written in the code;
+nothing on screen would show the difference, so these tests check where each
+value comes from.
 
-A profile holds two kinds of setting — the analysis parameters and the 2DH view
-settings — and until this change only the first kind was seeded into the
-DEFAULT_EXPERIMENTALIST row.  The second kind had no Default value to inherit, so
-a never-tuned experimentalist got the lab's working numbers for their analysis
-and raw code constants for their 2DH. That is exactly what load_analysis_params's
-docstring says must not happen.
-
-The failure was invisible because each half worked: read a parameter, get a
-sensible number; read a grid setting, get a sensible number.  Only the SOURCE
-differed, and nothing on screen names the source.  So the checks below are about
-where a value comes from, not whether it looks reasonable.
-
-What is deliberately NOT tested: any way to edit the Default row.  There isn't
-one and there should not be — it is a seed, not a control surface.
+What is checked:
+(a) a new catalog's default set holds every default, analysis and view
+    settings both, and no setting is in both;
+(b) every setting a 2DH window saves has a stored default equal to the
+    window's own fallback; both 2DH windows align on the same segment by
+    default (the last); the physical-units 2DH aligns on the rupture by
+    default, which needs no fit;
+(c) view settings are not analysis parameters, so they are not recorded with
+    results, and the set read for analysis holds analysis parameters only;
+(d) a person with no settings of their own gets the default's values, copied
+    into their own set on the first read or the first edit, so a later change
+    to the default does not change their values; a 2DH window falls back on
+    the stored default, not on the code's value, and a person's own value
+    comes first;
+(e) opening a catalog again adds a missing default without overwriting a
+    value someone set.
 """
 
 from __future__ import annotations
@@ -71,8 +77,7 @@ def test_fresh_db_seeds_every_default_into_the_default_row():
 
 
 def test_the_seed_covers_both_halves_of_a_profile():
-    """The regression itself: view settings must be in the seed, not only the
-    analysis parameters."""
+    """View settings must be in the seed, not only the analysis parameters."""
     seeded = _db.profile_defaults()
     assert set(_db.PARAM_DEFAULTS) <= set(seeded)
     assert set(_db.view_defaults()) <= set(seeded)
@@ -87,11 +92,11 @@ def test_every_declared_grid_key_has_a_seeded_default():
     """THE drift guard.
 
     _profile_spec() is where each 2DH window declares what it persists.  Adding a
-    key there without adding it to view_defaults() recreates the exact bug this
-    change fixed — a setting with no lab default, silently falling through to a
-    code constant for everyone who has not tuned it.  Neither _profile_spec is
-    an instance method in practice (both return a literal list), so they can be
-    called off the class without building a window.
+    key there without adding it to view_defaults() gives a setting with no lab
+    default, silently falling through to a code constant for everyone who has
+    not tuned it.  Neither _profile_spec is an instance method in practice
+    (both return a literal list), so they can be called off the class without
+    building a window.
     """
     from smfs_catalog.physical_2dh_window import Physical2DHWindow
     from smfs_catalog.normalized_2dh_window import Normalized2DHWindow
@@ -109,8 +114,8 @@ def test_every_declared_grid_key_has_a_seeded_default():
 
 def test_declared_defaults_match_the_seeded_ones():
     """The constant a window falls back to and the value seeded into Default must
-    be the same number.  Two answers to 'what is the default' is how the two 2DH
-    windows came to disagree about the align segment in the first place."""
+    be the same number.  Two answers to 'what is the default' let the two 2DH
+    windows disagree, for example about the align segment."""
     from smfs_catalog.physical_2dh_window import Physical2DHWindow
     from smfs_catalog.normalized_2dh_window import Normalized2DHWindow
 
@@ -239,7 +244,8 @@ def test_single_param_read_also_materializes_the_complete_set():
 
 
 def test_grid_params_fall_back_to_default_not_to_the_code_constant():
-    """The bug this change fixes, checked through the real read path.
+    """A grid setting falls back to Default's value, not to the code constant,
+    checked through the real read path.
 
     _load_grid_params is exercised directly rather than by building a window: a
     2DH needs a QApplication, a populated catalog and real curve files, and a

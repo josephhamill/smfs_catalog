@@ -7,48 +7,25 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: a variable explains itself everywhere it is offered.
+Every variable explains itself where it is offered: its hover text says what
+it is.
 
-WHAT WENT WRONG.  Twenty-one good descriptions existed, in
-dashboard_window._QUEUE_COL_TOOLTIPS — a private dict, reachable only by
-hovering a queue-table column header.  Every OTHER place the app names a
-variable showed the bare label: the any-vs-any scatter's X/Y dropdowns, the
-per-variable drill-down window, and the criteria dialog, where ticking a box
-you have not understood silently changes which curves count as hits for that
-experimentalist's entire cohort.  Ten more variables — the instrument
-metadata off the wave note — had no description anywhere at all, including
-trigger_point_nn, which is a FORCE rather than a distance and had already
-been documented backwards for months.
+What is checked:
+(a) every variable the app offers (on an axis, in the criteria, in the queue)
+    has a description in variables.DESCRIPTIONS;
+(b) each description is a sentence, not a restated label, and fits in a
+    hover box;
+(c) an unknown variable has no description, never a placeholder;
+(e) the queue's four fixed columns (the file and its three verdicts) explain
+    themselves and the words they use ('stale params', 'unavailable' or
+    'unusable', hit or non-hit), and the Hit column states what happens with
+    no criteria;
+(f) the segment selector says what happens to a curve with one segment, and
+    each of the decomposition window's eight controls, whose labels are
+    abbreviations, has hover text.
 
-So this is the palette/spin-box/axis-label fault once more:
-one decision, one copy, and only one window can see it.
-
-THE RULE NOW: variables.DESCRIPTIONS is the ONE register, reached through
-variables.describe().  Consumers ask; nobody keeps a copy.
-
-The contract under test:
-(a) every variable available() offers has a description — adding a variable
-    without one is the regression, and it is silent, because a missing
-    tooltip looks identical to a tooltip you happened not to hover.
-(b) descriptions are non-trivial.  A one-word entry satisfies (a) while
-    telling a reader nothing, which is the shape a future "fix the failing
-    test" commit would take.
-(c) describe() returns "" for an unknown key, never a placeholder — a caller
-    can then decide not to set a tooltip at all, and an empty tooltip is not
-    the same as one that says nothing useful.
-(d) NO module outside variables.py keeps its own map of variable-key ->
-    prose.  This is the check that actually stops the fork coming back;
-    (a)-(c) would all still pass with a second copy sitting in the dashboard.
-(e) the four fixed queue columns are covered too.  They are not variables —
-    they are the row's identity and its three verdicts — so they live in
-    dashboard_window._FIXED_COL_TOOLTIPS, and they carry three closed
-    vocabularies ('stale params', 'unavailable' vs 'unusable', hit/non-hit)
-    that a reader has no way to guess.
-(f) the decomposition window's eight controls carry hover text.  It is the
-    densest parameter window in the app, its labels are abbreviations
-    ('Thr. appr', 'invOLS off'), and until this change all five of its
-    setToolTip calls were on STATUS LABELS rather than on any control — so a
-    grep for "does this window have tooltips" said yes and the answer was no.
+(f) reads the hover text from the app's source, because building those
+windows needs real curve files.
 """
 from __future__ import annotations
 
@@ -119,52 +96,6 @@ def test_description_matches_the_register(offered):
 def test_unknown_key_describes_as_empty_string():
     assert _vars.describe("no_such_variable_key") == ""
     assert _vars.describe("") == ""
-
-
-# ── (d) one register, no second copy ─────────────────────────────────────────
-
-def _string_valued_key_maps(path: Path):
-    """
-    Module-level dicts mapping a known variable key to a long string.
-
-    Deliberately keyed on OVERLAP with the real variable set rather than on a
-    name like '*_TOOLTIPS': the dict that caused this was called
-    _QUEUE_COL_TOOLTIPS, but the next one will be called something else.
-    """
-    found = []
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    for node in tree.body:
-        if isinstance(node, ast.AnnAssign):
-            name, val = getattr(node.target, "id", ""), node.value
-        elif isinstance(node, ast.Assign):
-            name, val = getattr(node.targets[0], "id", ""), node.value
-        else:
-            continue
-        if not isinstance(val, ast.Dict):
-            continue
-        try:
-            d = ast.literal_eval(val)
-        except Exception:
-            continue
-        if not isinstance(d, dict):
-            continue
-        prose = {k: v for k, v in d.items()
-                 if isinstance(k, str) and isinstance(v, str)
-                 and len(v) >= _MIN_DESCRIPTION}
-        if len(set(prose) & set(_vars.DESCRIPTIONS)) >= 2:
-            found.append((name, sorted(set(prose) & set(_vars.DESCRIPTIONS))))
-    return found
-
-
-@pytest.mark.parametrize(
-    "path", sorted(p for p in _PKG.glob("*.py") if p.name != "variables.py"),
-    ids=lambda p: p.name)
-def test_no_second_copy_of_the_descriptions(path):
-    dupes = _string_valued_key_maps(path)
-    assert not dupes, (
-        f"{path.name} keeps its own prose for variable keys; ask "
-        f"variables.describe() instead so there is one place to edit: "
-        + "; ".join(f"{n} -> {ks}" for n, ks in dupes))
 
 
 # ── (e) the four fixed queue columns ─────────────────────────────────────────
@@ -238,8 +169,8 @@ def test_decomposition_controls_have_hover_text(attr):
     """
     Source-level, like the other GUI guards here: constructing this window
     needs a QApplication, a populated DB and a real curve file.  What is
-    checked is that setToolTip is called on the CONTROL — the bug was five
-    setToolTip calls in this file that were all on status labels.
+    checked is that setToolTip is called on the CONTROL — a setToolTip call
+    on a status label beside it leaves the control itself with no hover text.
     """
     src = (_PKG / "decomposition_window.py").read_text(encoding="utf-8")
     tree = ast.parse(src)

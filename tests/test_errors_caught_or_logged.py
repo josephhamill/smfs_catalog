@@ -1,6 +1,28 @@
-"""b3b: broad `except Exception` handlers narrowed to what the callee raises,
-or logged through crashlog.log_handled. Logging is observed by replacing
-`smfs_catalog.crashlog.log_handled` (looked up at call time by the code)."""
+"""Where the app catches an error, it catches only the failure it expects, or
+records the error in the crash log; any other error is let through, so a bug
+is never taken for an ordinary empty result.
+
+This guards the rule that errors are shown: a failure reaches the screen and
+the crash log, and never looks like an empty result. Each test runs the real
+code with the failing part made to raise, and watches what reaches the crash
+log.
+
+What is checked:
+(a) segment fits: an optimiser that does not converge or is given bad bounds
+    gives no fit; any other error is raised;
+(b) the extension at which a fitted chain reaches a given force: a force the
+    fit never reaches gives no value; any other error is raised;
+(c) the physical 2DH's Δx=0 line: a line with no text label is left
+    unlabelled; any other error is raised;
+(d) the analysis worker: when it cannot record a curve's failure in the
+    queue, that is logged, and the curve's error is still reported;
+(e) clustering: a window that fails when told of a new clustering is logged,
+    and the other windows are still told;
+(f) the variable list: when the queue's analysis types cannot be read, that
+    is logged and the full list is offered;
+(g) a stored profile: a corrupt one is logged and treated as absent, a missing
+    one is not logged, and a database error or any other bug is raised.
+"""
 import json
 import sqlite3
 from types import SimpleNamespace
@@ -83,8 +105,9 @@ def test_x_at_force_brentq_runtime_error_is_none(monkeypatch):
 
 
 def test_x_at_force_unexpected_exception_propagates(monkeypatch):
-    # b7: ZeroDivisionError is now an expected outcome (l_p == 0 -> None, see
-    # tests/test_b7_hardening.py); other bugs such as TypeError still propagate.
+    # ZeroDivisionError is an expected outcome (l_p == 0 -> None, see
+    # tests/test_zero_persistence_length_and_closed_windows.py); other bugs
+    # such as TypeError still propagate.
     monkeypatch.setattr(models, "_brentq", _raiser(TypeError("bug")))
     with pytest.raises(TypeError):
         _wlc_fit().x_at_force(5.0)

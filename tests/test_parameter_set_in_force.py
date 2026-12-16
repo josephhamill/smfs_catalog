@@ -7,29 +7,30 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-ONE parameter set, fetched in ONE read, from the ONE place that decides whose.
+One parameter set is in force at a time: the set of the experimentalist whose
+file is at position one of the analysis queue.  The batch analysis and every
+window compute with that whole set, never with a mix of two people's values,
+and not with the set of whoever owns the curve on screen.
 
-The failure this pins down with the app open:
+What is checked:
+(a) position one decides: adding a file at the bottom of the queue changes
+    nothing, and a queue that starts with another person's file puts that
+    person's set in force;
+(b) the set read for analysis holds every parameter, all from that person,
+    none from another;
+(c) the parameters the event finder uses, and those the analysis uses
+    (including the key its stored results are filed under), come from that
+    set alone;
+(d) changing any of five event-finder parameters changes the signature a
+    stored result is matched on, so a result made with other values is not
+    reused.
 
-  * The analysis queue held Dylan's files; an ROI window was open on one of
-    Anastasiia's curves.
-  * display_roi took its nine on-screen knobs from the curve's owner and its
-    other seven parameters (baseline anchor, cutoff, turnaround trim, var
-    window, snap-off threshold, invOLS window) through db.get_param, which
-    resolves via the queue.
-  * The resulting parameter set was half of each — a combination neither
-    person had chosen — and it decided where the search band went.  The ROI
-    window said "no ROI found" while the raw-curve window, running entirely
-    on the queue's set, drew two ROIs on the same curve at the same moment.
-
-Cause: 8473c92 removed the settings-table mirror (correctly) and repointed
-every read at the queue, without noticing that a window whose knobs were
-loaded from a different source now disagreed with it.
-
-The rule, as the user states it: **nobody owns the queue; the file
-at position one of it decides which parameter set is used** — for the batch
-worker and for every window alike.  Clear the queue, add, delete, restart:
-recheck.  Otherwise one answer.  There is no per-curve resolution.
+One test, test_nothing_asks_a_different_question, reads the app's source
+instead of running it: it fails if any part of the app looks up parameters
+for a named person or for the curve on screen.  It guards the owner's rule
+that no parameter is hidden: one parameter set is in force, decided by the
+file at position one of the analysis queue, and every window computes with
+the set it shows.
 """
 
 import json
@@ -46,7 +47,7 @@ from smfs_catalog.roi_pipeline import event_params_from
 
 
 # Two deliberately disjoint sets, so any mixing is visible in the values.
-ANA = {
+AMY = {
     "baseline_anchor_nm": 40.0, "spectral_cutoff_hz": 2000.0,
     "turnaround_trim_pts": 5000.0, "var_window_ms": 5.0,
     "detection_threshold_appr": 0.0182, "detection_threshold_retr": 0.0181,
@@ -60,7 +61,7 @@ ANA = {
     "walk_back_noise_multiple": 5.0, "muggeo_fit_window_multiplier": 9.0,
     "muggeo_tolerance_idx": 4.0, "muggeo_restarts_idx": 0.0,
 }
-DYL = {
+DANA = {
     "baseline_anchor_nm": 20.0, "spectral_cutoff_hz": 1500.0,
     "turnaround_trim_pts": 1596.0, "var_window_ms": 3.0,
     "detection_threshold_appr": 0.0079, "detection_threshold_retr": 0.0075,
@@ -74,28 +75,28 @@ DYL = {
     "walk_back_noise_multiple": 7.0, "muggeo_fit_window_multiplier": 11.0,
     "muggeo_tolerance_idx": 1.0, "muggeo_restarts_idx": 1.0,
 }
-ANA_PATH = _db.normalize_path("/x/ana.ibw")
-DYL_PATH = _db.normalize_path("/x/dyl.ibw")
+AMY_PATH = _db.normalize_path("/x/amy.ibw")
+DANA_PATH = _db.normalize_path("/x/dana.ibw")
 
 
 @pytest.fixture()
 def dbp(tmp_path):
-    """Two experimentalists, one file each, ANASTASIIA at queue position one."""
+    """Two experimentalists, one file each, AMY at queue position one."""
     p = str(tmp_path / "t.db")
     _db.initialise(p)
-    _db.merge_experimentalist_profile("Anastasiia", ANA, p)
-    _db.merge_experimentalist_profile("Dylan", DYL, p)
+    _db.merge_experimentalist_profile("Amy", AMY, p)
+    _db.merge_experimentalist_profile("Dana", DANA, p)
     conn = _db.get_connection(p)
     with conn:
-        for path, who in ((ANA_PATH, "Anastasiia"), (DYL_PATH, "Dylan")):
+        for path, who in ((AMY_PATH, "Amy"), (DANA_PATH, "Dana")):
             conn.execute(
                 "INSERT INTO files (path, filename, experimentalist, curve_type,"
                 " first_seen, last_seen) VALUES (?,?,?,'force_extension','t','t')",
                 (path, os.path.basename(path), who))
     conn.close()
-    _db.enqueue_files([_db.get_file_id(ANA_PATH, p)], p)
-    _db.enqueue_files([_db.get_file_id(DYL_PATH, p)], p)   # bottom of queue
-    assert _db.active_param_owner(p) == "Anastasiia"
+    _db.enqueue_files([_db.get_file_id(AMY_PATH, p)], p)
+    _db.enqueue_files([_db.get_file_id(DANA_PATH, p)], p)   # bottom of queue
+    assert _db.active_param_owner(p) == "Amy"
     return p
 
 
@@ -107,27 +108,27 @@ def _numbers(obj) -> set:
 
 def test_row_one_decides_not_the_last_added(dbp):
     """Adding to the bottom must not move the answer."""
-    assert _db.active_param_owner(dbp) == "Anastasiia"
+    assert _db.active_param_owner(dbp) == "Amy"
     _db.clear_analysis_queue(dbp)
-    _db.enqueue_files([_db.get_file_id(DYL_PATH, dbp)], dbp)
-    assert _db.active_param_owner(dbp) == "Dylan"
+    _db.enqueue_files([_db.get_file_id(DANA_PATH, dbp)], dbp)
+    assert _db.active_param_owner(dbp) == "Dana"
 
 
 def test_analysis_snapshot_is_complete_and_one_owner(dbp):
     got = _db.load_analysis_params(dbp)
     assert set(got) == set(_db.PARAM_DEFAULTS), "must return EVERY parameter"
-    for key, want in ANA.items():
+    for key, want in AMY.items():
         assert got[key] == want, f"{key} did not come from the row-one owner"
-    only_dylans = set(DYL.values()) - set(ANA.values())
-    assert not (only_dylans & set(got.values())), "another profile leaked in"
+    only_danas = set(DANA.values()) - set(AMY.values())
+    assert not (only_danas & set(got.values())), "another profile leaked in"
 
 
 def test_event_projection_is_one_owner(dbp):
     ep = event_params_from(_db.load_analysis_params(dbp))
     assert ep.anchor_nm == 40.0 and ep.trim_pts == 5000
-    assert ep.d1_threshold == ANA["roi_threshold_nm_per_nm"]
+    assert ep.d1_threshold == AMY["roi_threshold_nm_per_nm"]
     assert ep.invols_offset_pts == 400
-    leaked = (set(DYL.values()) - set(ANA.values())) & _numbers(ep)
+    leaked = (set(DANA.values()) - set(AMY.values())) & _numbers(ep)
     assert not leaked, f"values from a second profile leaked in: {leaked}"
 
 
@@ -138,21 +139,21 @@ def test_pipeline_projection_is_one_owner(dbp):
         float(v) for v in json.loads(p.all_params).values()
         if isinstance(v, (int, float)) and not isinstance(v, bool)
     }
-    leaked = (set(DYL.values()) - set(ANA.values())) & nums
+    leaked = (set(DANA.values()) - set(AMY.values())) & nums
     assert not leaked, f"a second profile leaked into the cache key: {leaked}"
 
 
 def test_nothing_asks_a_different_question():
     """There must be exactly one way to decide whose set is in force.
 
-    No module may resolve parameters from the curve on screen — that was the
-    rejected second rule.  db.active_param_owner is the only answer, reached
+    No module may resolve parameters from the curve on screen — that would be
+    a second rule.  db.active_param_owner is the only answer, reached
     through db.load_analysis_params.
     """
     import pathlib
     root = pathlib.Path(__file__).resolve().parent.parent / "smfs_catalog"
     for f in sorted(root.glob("*.py")):
-        src = f.read_text()
+        src = f.read_text(encoding="utf-8")
         assert "get_param_for(" not in src, (
             f"{f.name} resolves parameters for a named person — second rule")
         assert "owner_of_file(" not in src, (

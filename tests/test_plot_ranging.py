@@ -1,13 +1,18 @@
-"""What each plot lets set its scale.
+"""Each plot is scaled to what is being read, not to the widest item on it.
 
-Autorange fits every item in a view, so whichever item has the widest extent
-decides what the others look like.  In three plots that item is not the one
-being read: the CI envelope dwarfs the WLC fit inside it, the contact ramp
-dwarfs the retract, and one large rupture flattens every smaller d1 peak.
+Autorange fits every item in a view, so the item with the widest extent sets
+the scale for the rest. In three plots that item is not the one being read:
+the confidence band around a WLC fit, the contact ramp of a raw curve, and one
+large rupture on the d1 trace. The tests call the real drawing code and read
+the view range it leaves.
 
-These are behavioural: they call the real drawing code and read the resulting
-view range, so they fail if an item is re-admitted to the autorange, whatever
-the spelling.
+What is checked:
+(a) WLC fit: the confidence band does not set the scale, and is still drawn;
+(b) raw curve: with events marked, the view frames them, not the contact
+    ramp; with no events, or on a time axis, the view is left as it was;
+(c) d1 trace: one large peak does not flatten the smaller ones, and the
+    detection threshold stays in view; this framing never widens the view;
+    an empty trace is left to autorange.
 """
 from __future__ import annotations
 

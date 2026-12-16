@@ -7,45 +7,28 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: no broad `except` swallows an error silently.
+No error is swallowed silently: code that catches every kind of error must
+show it, log it, raise it again, or say on its line why it does neither.
 
-WHY THIS EXISTS.  Around twenty handlers of the form
+This guards the rule that errors are shown: a failure reaches the screen and
+the crash log, and never looks like an empty result. A handler that catches
+every error and returns an empty value turns a failure into a screen that
+looks normal ("No curve", "nothing stale"), and the cause is lost. Most such
+handlers sit in window code that runs only when a person opens a window, so
+this test reads the source of every module in smfs_catalog/ and scripts/
+instead of running it.
 
-    except Exception:
-        return {}
+A handler is flagged when it catches every error (`except Exception`,
+`except BaseException`, a bare `except:`, or a tuple that includes one of
+them) and does none of:
+1. raise an error from its body;
+2. use the error it caught, for example by passing it to report_handled or
+   log_handled;
+3. carry `# noqa: BLE001  <reason>` on its `except` line, with a reason.
+A handler that catches only named errors (`except ValueError`) is never
+flagged.
 
-were scattered through the windows.  Each turned a real failure into something
-that looked like a normal empty state:
-
-  * a failed freshness check showed "nothing stale";
-  * a failed curve load showed "No curve";
-  * a failed multi-event computation said "failed" with no error text;
-  * a corrupt profile looked like "no experimentalist".
-
-None of it reached the user or crash.log, so the first symptom was a wrong
-screen and the cause was unrecoverable.  Unit tests cannot reach this in a GUI
-app (see test_names_are_imported.py for why), so this guard is source-level.
-
-THE RULE.  A handler is flagged when it catches Exception or BaseException
-and does none of:
-
-  1. re-raise: contains a `raise` anywhere in its body (bare `raise`, or
-     raising a different error, which is still visible);
-  2. use the caught exception: it binds `as exc` AND `exc` is read in the
-     body (passed to report_handled / log_handled, formatted, returned...).
-     `except Exception as exc: pass` binds but never uses it, so it is flagged;
-  3. carry a reason on its `except` line:
-         except Exception:  # noqa: BLE001  shutdown, nothing to report to
-     The code BLE001 must be followed by a non-empty reason.  A bare
-     `# noqa: BLE001` is flagged: the reason is the point.
-
-WHAT COUNTS AS "BROAD".  `except Exception`, `except BaseException`, a bare
-`except:`, and tuples containing either (`except (OSError, Exception)` is as
-broad as `except Exception`).  Narrow handlers (`except ValueError`) are never
-flagged: they are the fix, not the problem.  Only plain names are recognised
-(`Exception`, not `builtins.Exception`); nobody writes the latter here.
-
-Scope: every module in smfs_catalog/ and scripts/.
+The other tests check the checker itself, on small pieces of code.
 """
 
 from __future__ import annotations
@@ -193,8 +176,8 @@ def _wrap(handler_src: str) -> str:
     return f"def f():\n    try:\n        g()\n{body}\n"
 
 
-def test_the_guard_would_have_caught_the_bug_it_was_written_for():
-    """The original defect: swallow everything, return an empty value."""
+def test_the_guard_flags_a_handler_that_swallows_everything():
+    """The defect it guards against: swallow everything, return an empty value."""
     src = "class W:\n    def freshness(self):\n        try:\n            g()\n" \
           "        except Exception:\n            return {}\n"
     assert silent_broad_handlers(src) == [(5, "W.freshness")]
@@ -221,7 +204,7 @@ def test_flags_silent_handlers(handler):
     "except Exception:\n    raise",
     "except Exception as exc:\n    raise RuntimeError('x') from exc",
     "except BaseException:  # noqa: BLE001  shutdown\n    pass",
-    "except Exception:  # noqa: BLE001  parked: D8 awaiting decision\n    pass",
+    "except Exception:  # noqa: BLE001  parked: awaiting a decision\n    pass",
     "except:  # noqa: BLE001  last resort\n    pass",
     "except ValueError:\n    pass",                        # narrow, not broad
     "except (OSError, ValueError):\n    return None",      # narrow tuple

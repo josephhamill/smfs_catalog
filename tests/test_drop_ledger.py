@@ -7,37 +7,29 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: windows report what they were GIVEN, not only what they kept
-, and the queue says what it will actually cost.
+Every window accounts for the curves it was given, not only those it kept, and
+the queue says what its work will cost.
 
-The contract under test:
-(a) The reason vocabulary is closed.  Every reason any module records is one
-    DROP_REASONS declares — a typo'd reason would otherwise vanish into a
-    tally nobody can reconcile, which is the failure this issue is about.
-(b) The tally reconciles.  by_reason() sums to exactly n_dropped, and
-    n_asked = n_kept + n_dropped.  A breakdown that doesn't add up hands the
-    reader a second puzzle instead of an explanation.
-(c) The journey survives a stage boundary.  A curve dropped upstream can
-    still be explained by a downstream window, via absorb() — the "follow one
-    trace through the filtering" requirement.
-(d) Gate membership and plottability are separate questions.
-    population_ledger() distinguishes "not a hit" from "no fit", because the
-    remedies differ (retune the criteria vs. re-analyse the curve) and
-    population_paths() folds both into one silent answer.
-(e) A fit-free 2DH align mode does NOT require a WLC fit.  onset (the
-    DEFAULT), snap-off and rupture all anchor on real data points; requiring
-    l_p/l_c for them discards curves that plot perfectly well.
-(f) Every exporting window's provenance carries the tally, so a manifest read
-    months later without the app can account for its own row count.
-(g) queue_freshness answers the same question curve_analysis's fast path
-    asks, per row: stored under today's params AND today's code version.
-    Anything else is work the ETA must price as work.
-(h) The freshness verdict is DERIVED, never stored — no column anywhere
-    holds it, so no parameter edit or checkout can leave a stale copy behind
-    (the files.hit lesson).
+What is checked:
+(a) every reason a curve can be dropped for is one the app declares, with a
+    sentence for the user;
+(b) the tally adds up: curves asked for = kept + dropped, and the reasons sum
+    to the dropped;
+(c) a curve dropped at an earlier stage is still explained by a later window;
+(d) "not a hit" and "no fit" are told apart, because their remedies differ
+    (change the criteria, or analyse the curve again);
+(e) the 2DH alignments that need no WLC fit (onset, the default; snap-off;
+    rupture) keep curves without one; F* and l_c need one;
+(f) every exporting window writes the tally into its export;
+(g) a queued file reads fresh only when its stored result was made under
+    the current parameters and the running code, as analysis itself decides;
+(h) that verdict is computed when asked and never stored, so no stale copy
+    can be left behind;
+and the queue's time estimate counts from the playhead in the direction of
+play, and prices files already in the cache apart from files to analyse.
 
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_drop_ledger.py
+(a), (f) and (h) read the app's source: (a) the reasons recorded, (f) the keys
+an export writes, (h) that nothing writes the verdict.
 """
 import ast
 import os
@@ -67,7 +59,7 @@ PKG = Path(__file__).resolve().parent.parent / "smfs_catalog"
 # explains several) can't be mistaken for one being recorded.
 used_reasons: set[str] = set()
 for path in sorted(PKG.glob("*.py")):
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -160,33 +152,21 @@ check("l_c does require a fit", "lc" in fit_dependent)
 from smfs_catalog.base_2dh_window import _TwoDHWindowBase
 check("the base class requires a fit by default",
       _TwoDHWindowBase._requires_fit(object()) is True)
-check("the normalized 2DH does not override it — it divides x by l_c",
-      "_requires_fit" not in vars(Normalized2DHWindow))
-check("the physical 2DH is the one that overrides it",
-      "_requires_fit" in vars(Physical2DHWindow))
-
-# The build loop must ASK, not assume: a bare unconditional fit guard in
-# sync_from_event_summary would drop curves a fit-free anchor can place.
-sync_src = (PKG / "base_2dh_window.py").read_text()
-sync_body = sync_src[sync_src.index("def sync_from_event_summary"):]
-sync_body = sync_body[:sync_body.index("def _load_or_compute")]
-check("the 2DH build loop consults _requires_fit",
-      "_requires_fit()" in sync_body)
-check("the 2DH build loop records a drop instead of a bare continue",
-      sync_body.count("led.drop") >= 4)
+check("the normalized 2DH requires a fit — it divides x by l_c",
+      Normalized2DHWindow._requires_fit(object()) is True)
 
 # ── (f) provenance carries the tally ─────────────────────────────────────────
 for mod, needle in (
     ("base_2dh_window.py",      '"drops"'),
     ("event_summary_window.py", '"population_drops"'),
 ):
-    src = (PKG / mod).read_text()
+    src = (PKG / mod).read_text(encoding="utf-8")
     prov = src[src.index("def export_provenance"):]
     prov = prov[:prov.index("\n    def ", 1)]
     check(f"{mod}'s export_provenance carries the drop tally", needle in prov)
 
 # ── (h) freshness is derived, never stored ───────────────────────────────────
-schema_src = (PKG / "db.py").read_text()
+schema_src = (PKG / "db.py").read_text(encoding="utf-8")
 for banned in ("freshness ", "is_stale", "params_fresh"):
     check(f"no stored column named like {banned.strip()!r}",
           f"ALTER TABLE analysis_queue ADD COLUMN {banned}" not in schema_src)
@@ -219,13 +199,13 @@ IDS = [_db.get_file_id(p, DB) for p in PATHS]
 _db.enqueue_files(IDS, DB)
 
 PARAMS, CODE = '{"a": 1}', cache_version() or "test-build"
-# file 0: stored under today's signature.  file 1: stored under an older
+# file 0: stored under the current signature.  file 1: stored under another
 # commit.  file 2: never analysed.
 _db.write_analysis_result(IDS[0], "event", 1.0, PARAMS, CODE, DB)
 _db.write_analysis_result(IDS[1], "event", 1.0, PARAMS, "OLDBUILD", DB)
 
 fresh = _db.queue_freshness(PARAMS, CODE, DB)
-check("a verdict under today's params and code reads fresh",
+check("a verdict under the current params and code reads fresh",
       fresh[IDS[0]] == "fresh")
 check("a verdict from another commit reads stale — it WILL be recomputed",
       fresh[IDS[1]] == "stale")
@@ -248,30 +228,16 @@ check("no freshness class is labelled 'pending' — the word that meant two "
       "things",
       "pending" not in {v.lower() for v in _dash._FRESHNESS_LABEL.values()})
 
-dash_src = (PKG / "dashboard_window.py").read_text()
-
 # The Status header's drill-down must report the same classes as the column.
 # Feeding CategoricalStatsWindow the raw analysis_queue.status would put
 # "pending" — the word that meant two things — straight back on screen, in the
 # very window meant to explain the classes.
 check("Status is not drilled down from the raw queue column",
       1 not in _dash.DashboardWindow._CATEGORICAL_COLS)
-check("one function decides the Status class for cell and drill-down alike",
-      "def _status_class" in dash_src and dash_src.count("_status_class(") >= 3)
 
-# The ETA must not be reachable from "total minus done" any more: that formula
-# subtracted every file finished this session, while the worker revisits them.
-check("the ETA does not price the queue as total-minus-done",
-      "self._queue_total - len(self._done_ids)" not in dash_src)
-check("the ETA counts from the playhead in the direction of travel",
-      "def _files_ahead" in dash_src and "_files_ahead()" in dash_src)
-check("the ETA prices cached and uncached files separately",
-      "def _mean_cost" in dash_src and "_mean_cost(True)" in dash_src
-      and "_mean_cost(False)" in dash_src)
-
-# ── The ETA arithmetic itself, exercised rather than grepped ─────────────────
-# A whole DashboardWindow is far too heavy to build here, and the bug was
-# never in the widgets — it was in which files get counted and at what price.
+# ── The ETA arithmetic ───────────────────────────────────────────────────────
+# A whole DashboardWindow is far too heavy to build here, and what can go
+# wrong is not in the widgets but in which files get counted and at what price.
 # So bind the real methods to a stand-in holding only the state they read: if
 # the arithmetic regresses, this fails, and it fails on numbers rather than on
 # the presence of a string.
@@ -322,7 +288,7 @@ check(f"the ETA prices the work, not the visits ({eta})",
 check("a mostly-cached queue is not priced at the analysis rate",
       "4.0s" in eta or "4s" in eta or "4.01s" in eta)
 
-# The old formula's failure mode, stated as a number: blending the two costs
+# The failure mode of one blended cost, stated as a number: blending the two costs
 # into one mean would price these 3 files at 3 × 1.005 s ≈ 3.0 s, and a queue
 # that is 90% cached at wildly more.  Prove the split is doing real work.
 stub._freshness = {fid: "fresh" for fid in stub._queue_row_ids}

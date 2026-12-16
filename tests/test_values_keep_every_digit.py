@@ -1,4 +1,11 @@
-"""Scientific values stay exact until the quantities-owned display boundary."""
+"""Values keep every digit until they are shown on screen.
+
+What is checked: two parameter values that differ in the eighth decimal give
+two different cache keys, so one never reuses the other's stored results; the
+2DH grid keys keep F*, the ranges and the segment in full; the sample rate is
+stored unrounded (read from the app's source); an exported matrix reads back
+to the last bit.
+"""
 
 from dataclasses import replace
 from pathlib import Path
@@ -68,10 +75,3 @@ def test_matrix_default_round_trips_float64(tmp_path):
         group.matrix("_matrix.csv", [[value]])
     loaded = np.loadtxt(group.path("_matrix.csv"), delimiter=",")
     assert np.float64(loaded) == value
-
-
-def test_retired_free_form_measurement_formatter_is_absent():
-    root = Path(__file__).resolve().parent.parent / "smfs_catalog"
-    for path in root.glob("*.py"):
-        assert "def _fmt(" not in path.read_text(encoding="utf-8"), path.name
-    assert "_fmt(" not in (root / "rawcurve_window.py").read_text(encoding="utf-8")

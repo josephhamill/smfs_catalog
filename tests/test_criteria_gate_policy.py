@@ -1,3 +1,18 @@
+"""
+Which curves are hits: the hit criteria of the experimentalist whose file is
+at position one of the analysis queue judge every curve in the selection, and
+a criterion is a variable with at least one bound set.
+
+What is checked:
+(a) the position-one owner's bounds judge every curve, whoever owns it, and
+    the reasons given for non-hits come from those bounds;
+(b) a variable with both bounds cleared is not a criterion: nothing is judged
+    and every curve is a hit;
+(c) a lower or an upper bound alone is a criterion, and a curve below a lower
+    bound is a non-hit, reported "below";
+(d) a curve with no value for a criterion is a non-hit, reported as "missing"
+    rather than as out of bounds.
+"""
 from pathlib import Path
 
 from smfs_catalog import criteria_gate as gate

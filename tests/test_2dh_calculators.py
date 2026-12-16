@@ -1,3 +1,23 @@
+"""
+The 2D histograms (2DH) of force against extension: how one curve is binned,
+and how the curves of a population are combined and accounted for.
+
+What is checked:
+(a) The normalized 2DH bins a curve in Marko-Siggia coordinates (extension
+    over l_c, force times l_p over kT); the physical 2DH bins it in nm and pN
+    measured from the chosen anchor.
+(b) The anchors read off the curve (onset, snap-off, rupture) need no chain
+    fit; the l_c anchor takes l_c from the fit.
+(c) A curve added to an open window follows the same rule as a full rebuild:
+    it is placed when the window needs no fit, and left out when the window
+    needs a fit the curve does not have.
+(d) A curve whose points all fall outside the grid gives an empty histogram,
+    not a missing one.
+(e) The population average per curve is the same when every curve is counted
+    twice, and the same for sparse and dense grids.
+(f) The export of each window (normalized, physical) records its own number of
+    curves kept and dropped.
+"""
 import numpy as np
 
 from smfs_catalog import event_processor as _ep

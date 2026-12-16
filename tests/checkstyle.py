@@ -7,45 +7,23 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-One idiom for the procedural guard tests.
+Turns each check(...) of the test files that run their checks as they load
+into a named pytest case.
 
-WHAT WAS WRONG.  This suite grew two ways of writing a test.  Most files use
-ordinary pytest functions.  Ten grew up as standalone scripts instead — a
-module-level run of `check(label, cond)` calls appending to a `failures` list,
-ending in `sys.exit(1)`.  Both styles were run by the same `pytest tests/`
-command, and the second one behaved badly under it in three ways:
-
-  1. `sys.exit(1)` during collection is not a test failure, it is an
-     INTERNALERROR.  **pytest stops the entire session on the spot**, so one
-     broken guard hid the results of every file after it.  That is the exact
-     inverse of what a regression suite is for.
-  2. They contributed ZERO named tests, so "672 passed" silently did not
-     count ten files — including the guards for the export convention,
-     profile isolation, criteria isolation and curve qualification.
-  3. A whole-file pass/fail told you nothing about WHICH check broke without
-     scrolling the captured output.
-
-WHAT THIS DOES.  `check` becomes a CheckRunner instance with the same call
-signature, so the bodies of those files are untouched — they still read as a
-narrative, which is their virtue and why they were not rewritten into fifty
-fixtures.  It records each result instead of exiting.  The file then ends
-with one line:
+Some test files are written as a story: a run of `check(label, condition)`
+calls at the top level of the file, which run when pytest loads it. Such a
+file sets `check = checkstyle.CheckRunner()`, which records each result, and
+ends with
 
     test_check = checkstyle.pytest_cases(check)
 
-which turns every recorded check into its own named, counted pytest case.  A
-failure is now an ordinary failure: the run continues, the report names the
-check, and the other nine files still report.
+which makes every recorded check its own pytest case, named by its label. A
+failed check is then an ordinary failure: the run goes on, the report names
+the check, and the other files still report. A file that recorded no check at
+all fails, because its body did not run.
 
-KNOWN AND DELIBERATE: the checks still execute at IMPORT time, i.e. during
-collection, not inside the test functions.  Moving them would mean indenting
-each file's whole body into a function, and these files interleave
-module-level fixtures with the checks that read them — a mechanical reindent
-would break that silently, and these are the guards protecting everything
-else.  The cost is that `--collect-only` does real work and `-k` does not
-skip it.  The cost of the alternative is worse.  If a file is ever rewritten
-into real fixtures, it should stop importing this module rather than keep a
-foot in both camps.
+The checks run while pytest loads the file, not inside a test function, so
+`--collect-only` still runs them and `-k` does not skip them.
 """
 from __future__ import annotations
 

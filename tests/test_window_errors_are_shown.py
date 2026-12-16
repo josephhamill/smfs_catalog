@@ -7,21 +7,35 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Guard test: the window handlers that used to swallow errors now show them.
+When window code catches an error, it shows the error on that window and logs
+it, then carries on with its usual fallback.
 
-WHY THIS EXISTS.  PR (b) / D1: a broad `except Exception: return` in a window
-made a failure look like an empty state ("No curve", "nothing stale", "no
-existing values").  Each site now binds the exception and calls
-`report_handled(<the window's own setter>, <context>, exc)`, which logs the
-traceback and shows "<context> failed: <Name>: <msg>", then carries on as
-before.  Windows are not constructed in most tests (see
-test_names_are_imported.py), so the first half of this file reads the source:
-for each (module, function, which try) it finds the handler and checks it.
-The second half drives a few of the handlers on a stand-in `self` (no
-QApplication) by forcing the failing dependency to raise.
+This guards the rule that errors are shown: a failure reaches the screen and
+the crash log, and never looks like an empty result ("No curve", "nothing
+stale", "no existing values"). Each handler passes the error to
+report_handled, which logs it and shows "<action> failed: <error type>:
+<message>" on the window's own label or title.
 
-Context wording is NOT asserted (the plan does not fix it), except that the
-dashboard's two child-window handlers name the child's title.
+The first half reads the source of each listed error handler, because most of
+these windows need a display, a catalog and curve files to open. It checks:
+(a) each handler keeps the error and gives it to report_handled, with the
+    window's own label or title;
+(b) each keeps its fallback (clear the plot, return an empty value, ...);
+(c) the dashboard's handlers for its child windows name the child, with the
+    title read before the handler, because a destroyed child raises when
+    asked for it;
+(d) the ROI window's curve-load handler catches every error, not only load
+    errors, and its redraw handler reports instead of printing to the
+    terminal; the bulk metadata dialog logs a failed lookup of existing
+    values and says so in the box.
+The second half runs some handlers on a stand-in window with the failing part
+made to raise, and checks the message is shown and the fallback taken:
+(e) the dashboard's freshness check, the decomposition window's curve load,
+    the profile lookup in the decomposition and ROI windows, Explore Events'
+    lookup of the curves' experimentalist, and a child window that fails to
+    take the new scope while the next child still gets it.
+The wording of the action is not checked, except that it names the child
+window.
 """
 
 from __future__ import annotations
@@ -172,7 +186,7 @@ def test_handler_reports_to_its_widget(module, func, marker, setter):
     ("_refresh_population_children", "reload_paths"),
 ])
 def test_dashboard_child_handlers_name_the_child_window(func, marker):
-    # b7: the title is read into a local before the try (a destroyed child's
+    # The title is read into a local before the try (a destroyed child's
     # windowTitle() would raise inside the handler); the context uses that local.
     fn = _function("dashboard_window", func)
     h = _handler("dashboard_window", func, marker)
@@ -187,7 +201,7 @@ def test_dashboard_child_handlers_name_the_child_window(func, marker):
     assert used & titles, "context must include the child's title"
 
 
-# Fallbacks that must survive ("otherwise carry on as today").
+# The fallback each handler keeps besides reporting, so the window carries on.
 def _returns(h): return any(isinstance(n, ast.Return) for n in ast.walk(h))
 def _clears(h): return bool(_calls(h, "_clear"))
 def _assigns(name):
@@ -218,7 +232,7 @@ FALLBACKS = [
 @pytest.mark.parametrize(
     "module,func,marker,check", FALLBACKS,
     ids=[f"{m}.{f}[{k}]" for m, f, k, _ in FALLBACKS])
-def test_handler_keeps_todays_fallback(module, func, marker, check):
+def test_handler_keeps_its_fallback(module, func, marker, check):
     h = _handler(module, func, marker)
     assert check(h), "the fallback behaviour was dropped"
     assert _calls(h, "report_handled"), "and it must also report"
@@ -226,7 +240,7 @@ def test_handler_keeps_todays_fallback(module, func, marker, check):
 
 # ── display_roi specifics ────────────────────────────────────────────────────
 
-def test_display_roi_update_curve_no_longer_names_load_error():
+def test_display_roi_update_curve_catches_exception_not_only_load_error():
     h = _handler("display_roi", "update_curve", "load_force_curve")
     names = {n.id for n in ast.walk(h.type) if isinstance(n, ast.Name)}
     assert "LoadError" not in names
@@ -323,7 +337,7 @@ def test_sync_profile_owner_failure_shown_in_each_window(monkeypatch):
         assert cls._sync_profile_owner(p, "a.ibw") is None
         assert len(lbl.texts) == 1, mod.__name__
         assert lbl.texts[0].endswith(" failed: OSError: boom"), mod.__name__
-        assert p._owner_synced is False, "previous owner kept, as today"
+        assert p._owner_synced is False, "previous owner kept"
 
 
 def test_experimentalist_lookup_failure_shown_and_returns_none(monkeypatch):

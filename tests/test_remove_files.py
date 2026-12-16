@@ -7,38 +7,28 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Regression test: removing things from the catalog — the two-level, scope-
-selected undo for Add Data and for an analysis run.
+The files in the dashboard's scope can be taken out of the catalog at two
+levels: their analysis erased (level 2), or the files removed from the catalog
+(level 1).  Both touch only the selected files, and neither touches the files
+on disk.
 
-Before this landed there was no way to remove anything from the catalog in
-the dashboard at all, and the one removal API (db.remove_directory) deleted
-a directory row while explicitly leaving its file records behind — orphaning
-every one of them, and nothing called it.
+What is checked:
+(a) erasing the analysis deletes the selected files' event maps and clears
+    their event verdict, and keeps the files in the catalog; the catalog has
+    no stored hit verdict to go stale;
+(b) erasing keeps the Primary and Secondary segments a person picked by hand;
+(c) removing deletes the files from the catalog with their event maps, note
+    settings and queue entries, without a database integrity error;
+(d) at both levels, a file outside the selection, even in the same folder,
+    keeps its verdict, analysis and queue entry;
+(e) a folder is listed once, appears while it holds a file in the catalog,
+    and stops appearing once it holds none;
+(f) the summary shown before the user confirms counts the files, the files
+    classified, the events, the files with fits and the files queued, and
+    changes nothing;
+(g) the files on disk survive both levels.
 
-The contract under test:
-(a) level 2 (erase_analysis_for_files) deletes every computed result for the
-    cohort — analysis_results / event_histograms / event_map — and clears
-    files.event, while KEEPING the file rows, their sample metadata, their
-    file_metadata (parsed from the wave note, not computed) and their queue
-    entries, so the cohort can simply be re-analysed.
-(b) level 2 keeps the human's manual Primary/Secondary segment picks:
-    they are a person's curation, not the app's output, and they already
-    self-invalidate via resolve_segment_override's params check.
-(c) level 1 (remove_files_from_catalog) deletes the file rows themselves plus
-    all five dependent tables.  There is no ON DELETE CASCADE in this schema
-    and foreign_keys is ON, so this only works if children go first — a
-    regression here shows up as an IntegrityError, not as silent orphaning.
-(d) BOTH levels touch only files in the given cohort: an out-of-scope file in
-    the same directory keeps its rows, its analysis and its queue entry.
-(e) a folder is not a catalog object: it is read off files.path, so
-    emptying one simply stops it appearing, and a folder that still holds an
-    out-of-scope file keeps appearing.
-(f) describe_removal_scope reports what WOULD happen without changing
-    anything — it is what the confirmation dialog puts in front of the user.
-(g) neither level touches the filesystem: a real file on disk survives both.
-
-Run with the smfs-catalog env, from the repo root:
-    python tests/test_remove_files.py
+An empty selection removes nothing.
 """
 import os
 import sys
@@ -70,8 +60,7 @@ for p in (IN_SCOPE_A, IN_SCOPE_B, OUT_OF_SCOPE):
 
 COHORT = [IN_SCOPE_A, IN_SCOPE_B]
 
-# One shared idiom for these procedural guards — see checkstyle.py for why
-# `sys.exit(1)` at the bottom of a file was aborting the whole pytest run.
+# Each check(...) below becomes its own named pytest case — see checkstyle.py.
 import checkstyle                                          # noqa: E402
 
 check = checkstyle.CheckRunner()

@@ -1,3 +1,15 @@
+"""
+When the events of a curve are computed again, and when the stored ones are
+used.
+
+What is checked:
+(a) A forced recompute ignores the stored events, detects and fits once, and
+    saves once.
+(b) Otherwise the stored events are used: nothing is detected, fitted or
+    saved.
+(c) A failed invOLS fit on the approach is an analysis error: no other value
+    takes its place, and nothing is fitted or saved.
+"""
 from types import SimpleNamespace
 
 import numpy as np

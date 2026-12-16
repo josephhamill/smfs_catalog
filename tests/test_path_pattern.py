@@ -1,3 +1,21 @@
+"""
+The dashboard's path search selects files by plain text or by glob patterns
+(*, ?, [6-8], [!2]) matched against each file's whole stored path.
+
+What is checked:
+(a) plain text matches anywhere in the path, ignoring capitals, and text that
+    is absent does not match;
+(b) an empty search selects every file, and a file with no path matches
+    nothing;
+(c) * and ? reach the file name and the folders, and * crosses folder
+    boundaries;
+(d) [6-8] matches one character in that range, never a number such as 18,
+    and [!2] excludes;
+(e) commas separate patterns, any one of which may match, so a span of file
+    numbers is written as a list of patterns;
+(f) _ and % are ordinary characters, not wildcards;
+(g) a pattern built to be slow still takes under 50 ms on one path.
+"""
 import time
 
 import pytest
@@ -61,7 +79,7 @@ def test_a_span_of_file_numbers_is_written_as_a_list_of_globs():
 
 
 @pytest.mark.parametrize("pattern", ["a_b", "100%run"])
-def test_sql_wildcards_no_longer_stand_for_anything(pattern):
+def test_sql_wildcards_are_ordinary_characters(pattern):
     assert not path_matches("/afm_data/aXb/100_and_run/Image0001.ibw", pattern)
 
 
@@ -73,7 +91,7 @@ def test_a_missing_path_matches_nothing():
 @pytest.mark.parametrize("pattern", ["*?*?*?*?*?*?*?*z", "*a*a*a*a*a*b"])
 def test_a_pathological_pattern_stays_cheap(pattern):
     # One row of a 10**5-row catalog: a millisecond here is minutes there.
-    path = "/afm_data/Alexandre/260129-FC/ForceClamp0001.ibw"
+    path = "/afm_data/Annemarie/260129-FC/ForceClamp0001.ibw"
     start = time.perf_counter()
     path_matches(path, pattern)
     assert time.perf_counter() - start < 0.05
