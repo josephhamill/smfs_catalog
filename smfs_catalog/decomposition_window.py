@@ -1047,17 +1047,18 @@ class DecompositionWindow(QWidget):
             report_handled(self._context_label.setText, "Curve analysis", exc)
 
         # ── Contact detection — marker positions ───────────────────────────────
-        if result is not None and not np.isnan(result.contact_z) and not np.isnan(result.snapoff_z):
+        if result is not None and not np.isnan(result.contact_z):
             begin_idx = int(np.argmin(np.abs(curve.piezo_appr - result.contact_z)))
-            end_idx   = int(np.argmin(np.abs(curve.piezo_retr - result.snapoff_z)))
-
             self._low_contact.setValue(begin_idx)
-            self._low_snapoff.setValue(n_appr + end_idx)
             self._low_contact.setVisible(True)
-            self._low_snapoff.setVisible(True)
-
         else:
             self._low_contact.setVisible(False)
+
+        if result is not None and not np.isnan(result.snapoff_z):
+            end_idx = int(np.argmin(np.abs(curve.piezo_retr - result.snapoff_z)))
+            self._low_snapoff.setValue(n_appr + end_idx)
+            self._low_snapoff.setVisible(True)
+        else:
             self._low_snapoff.setVisible(False)
 
         # ── Baseline anchor marker ─────────────────────────────────────────────

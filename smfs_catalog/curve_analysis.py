@@ -334,7 +334,8 @@ def _cache_put(cache: CacheContext | None, atype: str, value: float, params: str
                                   cache.db_path, conn=cache.conn)
 
 
-def _cache_get_multi(cache: CacheContext | None, atypes, params: str) -> dict:
+def cache_get_multi(cache: CacheContext | None, atypes, params: str) -> dict:
+    """Read several stored scalar results for the cache's file; a stored NULL comes back as a key whose value is None, a missing row has no key."""
     if not can_use_cache(cache):
         return {}
     return _db.get_analysis_results_multi(cache.file_id, atypes, params, cache.code_ver,
@@ -407,7 +408,7 @@ def _baseline_stage(curve, p, cache: CacheContext | None) -> _Baseline:
     read from the cache or fitted and, when the offset is finite, written back.
     Always read/written for every curve, event or not.
     """
-    cached = _cache_get_multi(cache, _BL_KEYS, p.params_bl)   # one round-trip, not six
+    cached = cache_get_multi(cache, _BL_KEYS, p.params_bl)   # one round-trip, not six
     # Require ALL SIX rows, not just offset/flatness: a row holding only those
     # two would register as a permanent cache hit and never backfill the
     # diagnostic fields. Recomputing here is cheap — a small polyfit over the
@@ -459,7 +460,7 @@ def _invols_stage(curve, p, cache: CacheContext | None) -> _Invols:
     is a calibration fit, unlike the event-only landmarks, which are gated on
     a validated event. `dc` is set only when this call decomposed the curve.
     """
-    cached = _cache_get_multi(cache, _IOL_KEYS, p.params_invols)   # one round-trip
+    cached = cache_get_multi(cache, _IOL_KEYS, p.params_invols)   # one round-trip
     # Same completeness requirement as the baseline: a bare invols_slope row
     # cached before the diagnostic fields existed would otherwise be a
     # permanent cache hit that never backfills them.
@@ -510,17 +511,19 @@ def _contact_stage(curve, p, cache: CacheContext | None, dc) -> _Contact:
     Every outcome is written, including a landmark that was not found (stored
     as NULL, with `contact_found` 0). Writing it replaces any value an older
     code version stored for the file, since every read takes the latest row.
-    A stored NULL means "searched, not found" and reads back as NaN.
+    A stored NULL means "searched, not found" and reads back as NaN. A hit
+    needs all four rows, so a stored result without its snap-off index is
+    searched again rather than read as "snap-off index not found".
 
     A cache miss re-decomposes even when `dc` is already set, so the returned
     DecomposedCurve is a new object (Stage1Search.dc identity changes). This
     is long-standing behaviour and is deliberately preserved.
     """
-    cached = _cache_get_multi(cache, _CD_KEYS, p.params_cd)
-    if all(k in cached for k in _CD_KEYS[:3]):
+    cached = cache_get_multi(cache, _CD_KEYS, p.params_cd)
+    if all(k in cached for k in _CD_KEYS):
         contact_z = cached["contact_piezo_nm"]
         snapoff_z = cached["snapoff_piezo_nm"]
-        snap_idx = cached.get("snapoff_idx")
+        snap_idx = cached["snapoff_idx"]
         return _Contact(_NAN if contact_z is None else float(contact_z),
                         _NAN if snapoff_z is None else float(snapoff_z),
                         None if snap_idx is None else int(snap_idx), dc)

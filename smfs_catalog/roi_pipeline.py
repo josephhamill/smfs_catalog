@@ -32,7 +32,9 @@ from dataclasses import dataclass, asdict
 
 from . import db as _db
 from .analysis_params import AnalysisParams
-from .curve_analysis import CacheContext, cache_get, cache_put_multi, can_use_cache
+from .curve_analysis import (
+    CacheContext, cache_get, cache_get_multi, cache_put_multi, can_use_cache,
+)
 from .curve_loader import LoadError, load_force_curve
 from .models import CHAIN_MODEL_BY_IDX
 from .muggeo_segmented import RESTARTS as MUGGEO_RESTARTS
@@ -169,6 +171,8 @@ class CurveEventsResult:
     sigs/dc/snapoff_idx/mask_* are exposed so a diagnostic viewer that needs the
     raw detection-signal arrays for plotting (display_roi.py) can read them off
     THIS call instead of recomputing them a second time.
+
+    snapoff_idx and mask_postsnap_idx are None when no snap-off was found.
     """
     events:            object   # roi_events.CurveEvents
     offset:            float
@@ -176,8 +180,8 @@ class CurveEventsResult:
     snap_piezo:        float
     sigs:              object   # roi_detection.DetectionSignals
     dc:                object   # signal_processing.DecomposedCurve
-    snapoff_idx:       int
-    mask_postsnap_idx: int
+    snapoff_idx:       int | None
+    mask_postsnap_idx: int | None
     mask_anchor_idx:   int
 
 
@@ -271,14 +275,18 @@ def _offset_for(curve, ep: EventParams, stage1, cache: CacheContext | None) -> f
     return bl.offset
 
 
-def _snapoff_for(dc, ep: EventParams, stage1, cache: CacheContext | None) -> int:
+def _snapoff_for(dc, ep: EventParams, stage1, cache: CacheContext | None) -> int | None:
+    """Snap-off index from stage1, the stored row, or a fresh search; None when none was found."""
     from .signal_processing import find_end_in_contact
 
     if stage1 is not None and stage1.snapoff_idx is not None:
         return stage1.snapoff_idx
-    cv = _cached_scalar(cache, "snapoff_idx", "params_cd")
-    if cv is not None:
-        return int(cv)
+    keys = _scalar_keys(cache)
+    if keys is not None:
+        stored = cache_get_multi(cache, ("snapoff_idx",), keys.params_cd)
+        if "snapoff_idx" in stored:
+            value = stored["snapoff_idx"]
+            return None if value is None else int(value)
     si, _ = find_end_in_contact(
         dc, var_window_ms=ep.var_window_ms, threshold=ep.thresh_retr,
         trim_pts=ep.trim_pts,
@@ -286,8 +294,11 @@ def _snapoff_for(dc, ep: EventParams, stage1, cache: CacheContext | None) -> int
     return si
 
 
-def _band_for(sigs, si: int, ep: EventParams, stage1):
-    """Always computed, even on an event-map hit: display_roi's mask overlay needs a valid index."""
+def _band_for(sigs, si: int | None, ep: EventParams, stage1) -> tuple[int | None, int]:
+    """Always computed, even on an event-map hit: display_roi's mask overlay draws it.
+
+    With no snap-off (si None) the lower bound is None and only the anchor bound is set.
+    """
     from .roi_detection import rupture_search_bounds
 
     if (stage1 is not None and stage1.mask_postsnap_idx is not None
@@ -404,6 +415,10 @@ def compute_curve_events_coords(
     cache means always fresh.  The decomposed curve and detection signals are
     never stored, only reused via `stage1`.
 
+    When no snap-off was found, no events are built: the result has an empty
+    event list (stored as for any curve with no ROI), snap_piezo is NaN, and
+    snapoff_idx and mask_postsnap_idx are None.
+
     A stored event_map document under the current signature is checked first for
     every caller (the WLC viewer included, without an outer guard); on
     a hit the event build and WLC fit are skipped (dc, sigs, band and invOLS are
@@ -417,9 +432,16 @@ def compute_curve_events_coords(
     dc, sigs = _decomposed_and_signals(curve, ep, stage1, offset)
     si = _snapoff_for(dc, ep, stage1, cache)
     band = _band_for(sigs, si, ep, stage1)
-    events = stored if stored is not None else _built_events(sigs, band, ep, stage1)
+    if si is None:
+        from .roi_events import CurveEvents
+        events = stored if stored is not None else CurveEvents(rois=[], detector=ep.detector)
+    else:
+        events = stored if stored is not None else _built_events(sigs, band, ep, stage1)
     inv = _invols_for(curve, dc, ep, stage1, cache)
-    snap = float(curve.piezo_retr[si]) if 0 <= si < len(curve.piezo_retr) else 0.0
+    if si is None:
+        snap = float("nan")
+    else:
+        snap = float(curve.piezo_retr[si]) if 0 <= si < len(curve.piezo_retr) else 0.0
     if stored is None:
         from .roi_events import SegmentCalibration
         _fit_and_store(curve, events, ep,
