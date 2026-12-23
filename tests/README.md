@@ -244,7 +244,8 @@ values you type.**
 - **E3** `test_class_lineplot_window.py`: the non-events window could show the
   wrong curves, or count a deflection histogram twice.
 - **E4** `test_decomposition_window_interactions.py`: a decomposition control
-  could move without saving or redrawing.
+  could move without saving or redrawing, or the invOLS shaded region could
+  cover other samples than the fit uses.
 - **E5** `test_mean_curve_window.py`: the mean curve could sit off the bin
   centres, or overlays change colour.
 - **E6** `test_explore_events_drop_reasons.py`: Explore Events could drop
