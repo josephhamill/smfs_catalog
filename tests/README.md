@@ -130,7 +130,8 @@ ruptures and fits.**
   found could be stored as the trace end, faking Contact→snap-off and every
   landmark measured from it; a curve with one landmark missing could make the
   ROI, WLC and isoforce windows fail, or lose the marker of the landmark that
-  was found.
+  was found, a partly stored result could turn an event into a non-event, and
+  the 2D histograms could fail on a stored missing value.
 
 **B. Results over many curves: histograms, 2DH, distribution and mixture
 fits, intervals, force spectrum, PCA and clustering.**

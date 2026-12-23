@@ -52,6 +52,10 @@ What is checked:
     found: no search band", hides the post-snap-off band, and still shows the
     baseline-anchor band; the next curve with a snap-off shows the band again.
 (m) The raw-curve viewer draws the one stored landmark and not the missing one.
+(n) A stored contact result that lacks its snap-off index is searched again,
+    so an event stays an event with a finite rupture and the index is stored.
+(o) The 2D-histogram windows skip a curve whose stored snap-off, offset or
+    invOLS is missing (NULL) and raise nothing.
 """
 import json
 import math
@@ -62,7 +66,7 @@ import pytest
 
 import curve_factory as cf
 import fakeworker
-from smfs_catalog import (criteria_gate, curve_analysis as ca, db, display_roi,
+from smfs_catalog import (base_2dh_window, criteria_gate, curve_analysis as ca, db, display_roi,
                           decomposition_window as dw, quantities, rawcurve_window as raw,
                           roi_detection, roi_events, roi_pipeline, variables)
 from smfs_catalog.analysis_params import AnalysisParams
@@ -403,3 +407,40 @@ def test_the_raw_viewer_draws_only_the_contact_line_when_snapoff_is_missing(monk
         assert win._contact_retr_line is None
     finally:
         win.close()
+
+
+def test_a_stored_contact_result_without_its_snapoff_index_is_searched_again(tmp_path):
+    db_path = str(tmp_path / "catalog.db")
+    db.initialise(db_path)
+    _, file_id = _add_file(db_path, "partial_cache")
+    curve = cf.make_curve("one_rupture")
+    cache = ca.CacheContext(db_path, "code-a", file_id, None)
+    first, _ = ca.analyse_curve(curve, _params(), cache=cache)
+    assert first.event
+
+    conn = db.get_connection(db_path)
+    try:
+        with conn:
+            conn.execute("DELETE FROM analysis_results WHERE file_id = ? "
+                         "AND analysis_type = 'snapoff_idx'", (file_id,))
+    finally:
+        conn.close()
+    assert _row(db_path, file_id, "snapoff_idx") == (False, None)
+
+    second, _ = ca.analyse_curve(curve, _params(), cache=cache)
+    assert second.event
+    assert math.isfinite(second.rupture_z)
+    exists, value = _row(db_path, file_id, "snapoff_idx")
+    assert exists and value is not None and math.isfinite(value)
+
+
+@pytest.mark.parametrize("missing", ["snapoff_piezo_nm", "offset_retr", "invols_slope"])
+def test_the_2dh_windows_skip_a_curve_with_a_null_transform_value(monkeypatch, missing):
+    monkeypatch.setattr(base_2dh_window, "load_force_curve",
+                        lambda _path: cf.make_curve("one_rupture"))
+    stored = {"snapoff_piezo_nm": (5.0, "p"), "offset_retr": (0.0, "p"),
+              "invols_slope": (1.0, "p")}
+    stored[missing] = (None, "p")
+    window = SimpleNamespace(_db_path="unused")
+    assert base_2dh_window._TwoDHWindowBase._full_xF(
+        window, "curve.ibw", pre_fetched=stored) is None
