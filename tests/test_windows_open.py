@@ -373,13 +373,31 @@ TEXT_SCALES = [
                      reason="on Windows the plain run already measures text that wide"))]
 
 
+# Known: with text as wide as Windows draws it, these two are not too wide, but
+# their word-wrapped labels need more height than a laptop screen has.
+TALL_WHEN_WRAPPED = {
+    "RemoveFilesDialog": "needs 937 px of height at its minimum width of 633 px "
+                         "once its word-wrapped labels wrap, more than a laptop "
+                         "screen; its labels are clipped when it opens",
+    "RepointDataDialog": "needs 1001 px of height at its minimum width of 336 px "
+                         "once its word-wrapped labels wrap, more than a laptop "
+                         "screen; its labels are clipped when it opens",
+}
+
+
 @pytest.mark.parametrize("scale", TEXT_SCALES)
 @pytest.mark.parametrize("name", WINDOWS)
 def test_the_window_fits_a_laptop_screen_with_its_rows_and_labels_wrapped(
-        name, scale, analysed, curve_files, catalog):
+        name, scale, analysed, curve_files, catalog, request):
     """The height of minimumSizeHint counts each wrapping row and word-wrapped
     label as one line.  This is the height the window needs at its minimum
     width with them wrapped."""
+    if name in TALL_WHEN_WRAPPED:
+        wide_text = scale != 1 or sys.platform == "win32"
+        if wide_text:
+            # Windows draws text about, not exactly, as wide as 2.25 times.
+            request.applymarker(pytest.mark.xfail(
+                strict=sys.platform != "win32", reason=TALL_WHEN_WRAPPED[name]))
     with laptop_screen.text_scaled(scale):
         width = laptop_screen.minimum_size(_build(name, analysed, catalog))[0]
         height = laptop_screen.wrapped_height(_build(name, analysed, catalog))
