@@ -128,7 +128,9 @@ ruptures and fits.**
   here.
 - **A22** `test_landmark_not_found.py`: a contact or snap-off that was not
   found could be stored as the trace end, faking Contact→snap-off and every
-  landmark measured from it.
+  landmark measured from it; a curve with one landmark missing could make the
+  ROI, WLC and isoforce windows fail, or lose the marker of the landmark that
+  was found.
 
 **B. Results over many curves: histograms, 2DH, distribution and mixture
 fits, intervals, force spectrum, PCA and clustering.**

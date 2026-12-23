@@ -36,14 +36,35 @@ What is checked:
     described, counted in whole numbers, and placed after Contact->snap-off.
 (g) The criterion "Contact found >= 1" makes the curve with no contact a
     non-hit and a curve with contact a hit.
+(h) The rupture search band with no snap-off has no start, and keeps its
+    baseline-anchor end; a rupture search with no snap-off finds no rupture and
+    raises nothing.
+(i) The ROI pipeline on a curve with no snap-off raises nothing and returns no
+    ROIs, a missing snap-off index, post-snap-off band and snap-off position,
+    and a baseline-anchor band that lies inside the retract.
+(j) The same with the stored analysis: a stored missing snap-off reads as
+    "not found" without searching again, the empty event document is stored,
+    and a second call that reads that document gives the same answer.
+(k) The decomposition window shows the marker of the landmark that was found
+    and hides the other: contact only for no_snapoff, snap-off only for
+    no_contact, with no failure message.
+(l) The ROI window on a curve with no snap-off shows the status "No snap-off
+    found: no search band", hides the post-snap-off band, and still shows the
+    baseline-anchor band; the next curve with a snap-off shows the band again.
+(m) The raw-curve viewer draws the one stored landmark and not the missing one.
 """
+import json
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 import curve_factory as cf
-from smfs_catalog import criteria_gate, curve_analysis as ca, db, quantities, variables
+import fakeworker
+from smfs_catalog import (criteria_gate, curve_analysis as ca, db, display_roi,
+                          decomposition_window as dw, quantities, rawcurve_window as raw,
+                          roi_detection, roi_events, roi_pipeline, variables)
 from smfs_catalog.analysis_params import AnalysisParams
 
 MALFORMED = list(cf.MALFORMED_VARIANTS)
@@ -236,3 +257,149 @@ def test_the_contact_found_criterion_excludes_a_curve_with_no_contact(analysed):
         assert classified.population(criteria_gate.HIT) == [paths["one_rupture"]]
     finally:
         db.set_threshold("contact_found", None, None, experimentalist=owner, db_path=db_path)
+
+
+# ── the ROI pipeline and windows with one landmark missing ───────────────────
+
+def _event_params():
+    return roi_pipeline.event_params_from(AnalysisParams())
+
+
+def _assert_no_snapoff_result(result, curve):
+    assert result.events.rois == []
+    assert result.snapoff_idx is None
+    assert result.mask_postsnap_idx is None
+    assert math.isnan(result.snap_piezo)
+    anchor = result.mask_anchor_idx
+    assert isinstance(anchor, (int, np.integer))
+    assert 0 <= anchor < len(curve.piezo_retr)
+
+
+def test_the_search_band_with_no_snapoff_has_no_start_and_keeps_its_anchor_end():
+    piezo = cf.make_curve("one_rupture").piezo_retr
+    anchor_nm, post_nm = 50.0, 20.0
+    start, anchor_end = roi_detection.rupture_search_bounds(piezo, None, anchor_nm, post_nm)
+    _, anchor_with_index = roi_detection.rupture_search_bounds(piezo, 5, anchor_nm, post_nm)
+    assert start is None
+    assert anchor_end == anchor_with_index
+
+
+def test_a_rupture_search_with_no_snapoff_finds_no_rupture():
+    piezo = cf.make_curve("one_rupture").piezo_retr
+    d1 = np.full(len(piezo), 10.0)   # above any threshold, so a search that ran would find one
+    found = roi_detection.find_rupture(d1, piezo, None, 50.0, 20.0, 0.1)
+    assert found.rupture_idx == -1
+
+
+def test_the_roi_pipeline_on_a_curve_with_no_snapoff_returns_no_rois():
+    curve = cf.make_curve("no_snapoff")
+    result = roi_pipeline.compute_curve_events_coords(curve, _event_params())
+    _assert_no_snapoff_result(result, curve)
+
+
+def test_a_stored_missing_snapoff_is_read_without_searching_and_the_empty_events_are_stored(
+        tmp_path, monkeypatch):
+    db_path = str(tmp_path / "catalog.db")
+    db.initialise(db_path)
+    _, file_id = _add_file(db_path, "no_snapoff_cached")
+    curve = cf.make_curve("no_snapoff")
+    ca.analyse_curve(curve, _params(),
+                     cache=ca.CacheContext(db_path, "code-a", file_id, None))
+    assert _row(db_path, file_id, "snapoff_idx") == (True, None)
+
+    _refuse_to_search(monkeypatch)
+    ep = _event_params()
+
+    def cache():
+        return ca.CacheContext(db_path, "code-a", file_id, None, param_set=AnalysisParams())
+
+    first = roi_pipeline.compute_curve_events_coords(curve, ep, cache=cache())
+    _assert_no_snapoff_result(first, curve)
+
+    document = db.get_event_map(file_id, roi_pipeline.event_map_params_json(ep),
+                                "code-a", db_path)
+    assert document is not None
+    assert roi_events.payload_to_events(json.loads(document)).rois == []
+
+    second = roi_pipeline.compute_curve_events_coords(curve, ep, cache=cache())
+    assert second.snapoff_idx is None
+    assert math.isnan(second.snap_piezo)
+
+
+def _decomposition_window(tmp_path):
+    db_path = str(tmp_path / "catalog.sqlite")
+    db.initialise(db_path)
+    return dw.DecompositionWindow(db_path)
+
+
+@pytest.mark.parametrize("variant, contact_shown, snapoff_shown", [
+    ("no_snapoff", True, False),
+    ("no_contact", False, True),
+])
+def test_the_decomposition_window_marks_only_the_landmark_that_was_found(
+        tmp_path, variant, contact_shown, snapoff_shown):
+    win = _decomposition_window(tmp_path)
+    try:
+        win.update_curve(cf.make_curve(variant))
+        assert win._low_contact.isVisible() is contact_shown
+        assert win._low_snapoff.isVisible() is snapoff_shown
+        assert "failed" not in win._context_label.text()
+    finally:
+        win.close()
+
+
+def test_the_roi_window_says_there_is_no_search_band_when_there_is_no_snapoff(tmp_path):
+    db_path = str(tmp_path / "catalog.sqlite")
+    db.initialise(db_path)
+    win = display_roi.ROIWindow(db_path)
+    try:
+        win._recompute_and_draw(cf.make_curve("no_snapoff"))
+        assert win._status_label.text() == "No snap-off found: no search band"
+        assert win._overlays["postsnap"]
+        for region in win._overlays["postsnap"]:
+            assert not region.isVisible()
+        assert win._overlays["anchor"]
+        for region in win._overlays["anchor"]:
+            low, high = region.getRegion()
+            assert region.isVisible()
+            assert high - low > 0
+
+        win._recompute_and_draw(cf.make_curve("one_rupture"))
+        for region in win._overlays["postsnap"]:
+            assert region.isVisible()
+        assert not win._status_label.text().startswith("No snap-off found")
+    finally:
+        win.close()
+
+
+def _raw_window(monkeypatch, stored):
+    monkeypatch.setattr(display_roi, "ROIWindow",
+                        lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("disabled")))
+    monkeypatch.setattr(raw._db, "get_curve_type", lambda *_a, **_k: "continuous_stretch")
+    projected = SimpleNamespace(all_params="all", params_cd="contact")
+    monkeypatch.setattr(raw, "cache_version", lambda: "clean-build")
+    monkeypatch.setattr(raw._db, "load_analysis_params", lambda _path: object())
+    monkeypatch.setattr(ca, "pipeline_params_from", lambda _p: projected)
+    monkeypatch.setattr(raw._db, "get_analysis_result", lambda *_a: 0.0)
+    monkeypatch.setattr(raw._db, "get_analysis_results_multi", lambda *_a: stored)
+    return raw.RawCurveWindow(fakeworker.FakeWorker())
+
+
+def test_the_raw_viewer_draws_only_the_snapoff_line_when_contact_is_missing(monkeypatch):
+    win = _raw_window(monkeypatch, {"contact_piezo_nm": None, "snapoff_piezo_nm": 8.0})
+    try:
+        assert win._draw_persisted_overlays(7, event="non_event")
+        assert win._contact_appr_line is None
+        assert win._contact_retr_line.value() == 8.0
+    finally:
+        win.close()
+
+
+def test_the_raw_viewer_draws_only_the_contact_line_when_snapoff_is_missing(monkeypatch):
+    win = _raw_window(monkeypatch, {"contact_piezo_nm": 12.5, "snapoff_piezo_nm": None})
+    try:
+        assert win._draw_persisted_overlays(7, event="non_event")
+        assert win._contact_appr_line.value() == 12.5
+        assert win._contact_retr_line is None
+    finally:
+        win.close()
