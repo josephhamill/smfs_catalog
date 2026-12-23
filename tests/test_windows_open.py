@@ -36,12 +36,12 @@ import pytest
 import pyqtgraph as pg
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QDialogButtonBox, QLabel, QLineEdit, QListWidget,
-    QRadioButton, QTableWidget,
+    QPushButton, QRadioButton, QTableWidget,
 )
 
 import curve_factory as cf
 import laptop_screen
-from smfs_catalog import curve_analysis, db, quantities, roi_pipeline, variables
+from smfs_catalog import curve_analysis, db, qt_utils, quantities, roi_pipeline, style, variables
 
 # one file per variant, in this order, and its measured date: three files on each date
 VARIANT_ORDER = ["one_rupture", "two_rupture", "noisy_two_rupture",
@@ -299,6 +299,18 @@ WINDOWS = ["ForceSpectrumWindow", "CategoricalStatsWindow", "WlcViewWindow",
            "RepointDataDialog", "BulkMetadataDialog", "DatePickerDialog"]
 
 
+# What the app passes the two viewers as `session_info`, with invented values as
+# long as the longest real ones: a directory of 67 characters with spaces, an
+# experimentalist of 12, an analyte of 20, a technique of 10.
+SESSION_INFO = {
+    "experimentalist": "Experiment A",
+    "directory": "/data/afm/Experimentalist A/250826 SAMPLE-AB-01 Drop 6/5001-6000 PR",
+    "analyte": "Analyte sample AB-01",
+    "technique": "Technique1",
+    "n_curves": 1000,
+}
+
+
 def _build(name, analysed, empty_catalog):
     """The window called `name`, built on the catalog as its test above builds it."""
     from smfs_catalog.add_data_dialog import AddDataDialog
@@ -317,10 +329,11 @@ def _build(name, analysed, empty_catalog):
         "CategoricalStatsWindow": lambda: CategoricalStatsWindow(
             "event", "Event", [(r["path"], r["event"]) for r in db.list_queue(db_path)],
             db_path, session_info=None),
-        "WlcViewWindow": lambda: WlcViewWindow(event_paths, 0, db_path),
+        "WlcViewWindow": lambda: WlcViewWindow(
+            event_paths, 0, db_path, session_info=SESSION_INFO),
         "IsoforceWindow": lambda: IsoforceWindow(
             [p for p in event_paths if variant_of[p] == "rising_two_rupture"], 0, db_path,
-            population="hit"),
+            population="hit", session_info=SESSION_INFO),
         "AddDataDialog": lambda: AddDataDialog(empty_catalog),
         "RemoveFilesDialog": lambda: RemoveFilesDialog(paths, db_path),
         "RepointDataDialog": lambda: RepointDataDialog(db_path),
@@ -350,3 +363,106 @@ def test_the_window_fits_a_laptop_screen(name, scale, analysed, curve_files, cat
         f"{name} cannot be made shorter than {height} px, so its title bar lands "
         f"above the top of a {laptop_screen.MAX_HEIGHT} px screen and the window "
         f"cannot be dragged back{measured}.")
+
+
+TEXT_SCALES = [
+    pytest.param(1, id="text-as-drawn-here"),
+    pytest.param(laptop_screen.WINDOWS_TEXT_SCALE, id="text-as-wide-as-on-windows",
+                 marks=pytest.mark.skipif(
+                     sys.platform == "win32",
+                     reason="on Windows the plain run already measures text that wide"))]
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+@pytest.mark.parametrize("name", WINDOWS)
+def test_the_window_fits_a_laptop_screen_with_its_rows_and_labels_wrapped(
+        name, scale, analysed, curve_files, catalog):
+    """The height of minimumSizeHint counts each wrapping row and word-wrapped
+    label as one line.  This is the height the window needs at its minimum
+    width with them wrapped."""
+    with laptop_screen.text_scaled(scale):
+        width = laptop_screen.minimum_size(_build(name, analysed, catalog))[0]
+        height = laptop_screen.wrapped_height(_build(name, analysed, catalog))
+    print(f"{name}: {height} px needed at {width} px wide")
+    assert height <= laptop_screen.MAX_HEIGHT, (
+        f"{name} needs {height} px of height at its minimum width of {width} px, "
+        f"with its rows and labels wrapped, so its title bar lands above the top of "
+        f"a {laptop_screen.MAX_HEIGHT} px screen (text {scale} times as wide).")
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+@pytest.mark.parametrize("name", ["WlcViewWindow", "IsoforceWindow", "AddDataDialog"])
+def test_nothing_is_drawn_over_or_clipped_at_the_opening_or_the_smallest_size(
+        name, scale, analysed, curve_files, catalog):
+    with laptop_screen.text_scaled(scale):
+        opened, smallest, when_opened, at_minimum = (
+            laptop_screen.squeezed_when_opened_and_at_minimum(
+                _build(name, analysed, catalog)))
+    report = []
+    if when_opened:
+        report.append(f"at {opened[0]}x{opened[1]}, the size it opens at: "
+                      + "; ".join(when_opened))
+    if at_minimum:
+        report.append(f"at {smallest[0]}x{smallest[1]}, the smallest size it reports: "
+                      + "; ".join(at_minimum))
+    assert not report, f"{name}, text {scale} times as wide: " + " | ".join(report)
+
+
+@pytest.mark.parametrize("scale", [1, laptop_screen.WINDOWS_TEXT_SCALE])
+def test_the_session_header_is_drawn_at_the_caption_size_as_it_is_when_made(scale):
+    """text_scaled scales style.FONT_CAPTION_PT; a header that took its size
+    from a copy made at import would stay small beside text that has grown."""
+    with laptop_screen.text_scaled(scale):
+        header = qt_utils._make_session_header(SESSION_INFO)
+        assert header.font().pointSize() == style.FONT_CAPTION_PT
+        assert style.FONT_CAPTION_PT == round(8 * scale)
+
+
+@pytest.mark.parametrize("name", ["WlcViewWindow", "IsoforceWindow"])
+def test_stepping_through_the_curves_does_not_move_the_buttons(
+        name, analysed, curve_files, catalog):
+    """The Go to buttons and Export follow two labels whose width changes with
+    each curve (its number and its file name); they stay where they are, at the
+    widest screen a window must fit."""
+    _, _, variant_of, event_paths = analysed
+    names = [os.path.basename(p) for p in event_paths]
+    assert len({len(n) for n in names}) > 1, "the curves' file names are all as long"
+    from smfs_catalog.isoforce_window import IsoforceWindow
+    from smfs_catalog.wlc_view_window import WlcViewWindow
+    db_path = analysed[0]
+    if name == "WlcViewWindow":
+        win = WlcViewWindow(event_paths, 0, db_path, session_info=SESSION_INFO)
+    else:
+        win = IsoforceWindow(event_paths, 0, db_path, population="hit",
+                             session_info=SESSION_INFO)
+    win = _shown(win)
+    # Wide enough for the whole row to sit on one line, as it does on the screens
+    # the windows ask to open on (1300 and 1100 px wide); the test screen is smaller.
+    win.resize(laptop_screen.MAX_WIDTH, 700)
+    QApplication.processEvents()
+    try:
+        go_buttons = win._go_btns[0].parentWidget().findChildren(QPushButton)
+        buttons = go_buttons + [win._export_btn]
+        nav = next(f for f in laptop_screen.flow_layouts(win)
+                   if any(f.itemAt(i).widget() is win._counter for i in range(f.count())))
+
+        def state():
+            QApplication.processEvents()
+            return ([b.mapTo(win, b.rect().topLeft()).x() for b in buttons],
+                    nav.geometry().height(), win._fname_label.text())
+
+        x0, height0, _ = state()
+        seen = []
+        for _ in range(len(event_paths) - 1):
+            win._next_btn.click()
+            x, height, fname = state()
+            seen.append((fname, x, height))
+        assert len({f for f, _, _ in seen} | {win._fname_label.text()}) > 1
+        for fname, x, height in seen:
+            assert x == x0, (f"with {fname} on screen the buttons "
+                             f"{[b.text() for b in buttons]} are at x = {x}, "
+                             f"not at {x0} as with the first curve")
+            assert height == height0, (f"with {fname} on screen the navigation row "
+                                       f"is {height} px high, not {height0} px")
+    finally:
+        win.close()

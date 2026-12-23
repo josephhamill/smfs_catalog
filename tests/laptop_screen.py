@@ -13,9 +13,10 @@ test_window_sizing.py and test_windows_open.py.
 """
 import contextlib
 
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QLabel, QMainWindow
 
 from smfs_catalog import style
+from smfs_catalog.widgets import FlowLayout
 
 # A laptop screen with a taskbar.  Height matters as much as width and is
 # worse when it fails: a window taller than the screen puts its title bar
@@ -43,7 +44,13 @@ def text_scaled(factor):
 
     Not scaled: sizes written in px in stylesheets, and the module-level copies
     taken at import (_SMALL_FONT_PT in qt_utils, rawcurve_window, fft_window and
-    decomposition_window).  None of them is drawn by the windows measured here."""
+    decomposition_window).  Of those, the nine windows measured in
+    test_windows_open.py draw two, both in ForceSpectrumWindow: a 10 px label
+    under "Model Comparison" and the caption of its plot title (qt_utils's
+    _SMALL_FONT_PT).  Neither sets the window's minimum size: with either left
+    out, it stays 1127 x 411 px at 2.25.  The session header of the WLC and
+    Isoforce viewers reads style.FONT_CAPTION_PT when it is made, so it is
+    scaled."""
     app_font = QApplication.font()
     names = ("FONT_CAPTION_PT", "FONT_SMALL_PT", "FONT_TITLE_PT")
     saved = {name: getattr(style, name) for name in names}
@@ -68,3 +75,92 @@ def minimum_size(window):
     hint = window.minimumSizeHint()
     window.close()
     return hint.width(), hint.height()
+
+
+def wrapped_height(window):
+    """Show the window, close it, and return the height in px that it needs at
+    its minimum width, with its FlowLayout rows and word-wrapped labels wrapped
+    as they are at that width.  Qt counts each of those as one line in
+    minimumSizeHint of a top-level window, so minimum_size cannot see them.
+
+    The height is that of the layout (the central widget's, for a main window)
+    at the minimum width less the layout's own margins, as measured through the
+    layouts' height-for-width, plus what the window adds around it: a visible
+    menu bar and status bar, and the window frame."""
+    window.show()
+    QApplication.processEvents()
+    try:
+        width = window.minimumSizeHint().width()
+        main = isinstance(window, QMainWindow)
+        host = window.centralWidget() if main else window
+        layout = host.layout()
+        inner = width - (window.width() - host.width() if main else 0)
+        needed = layout.minimumHeightForWidth(inner)
+        if needed < 0:
+            needed = layout.minimumSize().height()
+        extra = window.frameGeometry().height() - window.height()
+        if main:
+            for bar in (window.menuBar(), window.statusBar()):
+                if bar.isVisible():
+                    extra += bar.height()
+        return needed + extra
+    finally:
+        window.close()
+
+
+def flow_layouts(window):
+    """Every FlowLayout in the window."""
+    return window.findChildren(FlowLayout)
+
+
+def wrapped_labels(window):
+    """Every visible word-wrapped QLabel in the window."""
+    return [lbl for lbl in window.findChildren(QLabel)
+            if lbl.wordWrap() and lbl.isVisible()]
+
+
+def squeezed(window):
+    """Descriptions of what the window, as it is now, gives less height than it
+    needs: each FlowLayout whose height is below its heightForWidth at its width,
+    and each visible word-wrapped QLabel likewise.  Empty when nothing is drawn
+    over or clipped."""
+    problems = []
+    for flow in flow_layouts(window):
+        geometry = flow.geometry()
+        needs = flow.heightForWidth(geometry.width())
+        if geometry.height() < needs:
+            first = flow.itemAt(0).widget() if flow.count() else None
+            problems.append(f"a FlowLayout row starting with {first!r} is "
+                            f"{geometry.width()} px wide and gets {geometry.height()} px "
+                            f"of the {needs} px it needs")
+    for lbl in wrapped_labels(window):
+        needs = lbl.heightForWidth(lbl.width())
+        if lbl.height() < needs:
+            problems.append(f"the label {lbl.text()[:40]!r} is {lbl.width()} px wide "
+                            f"and gets {lbl.height()} px of the {needs} px it needs")
+    return problems
+
+
+def squeezed_when_opened_and_at_minimum(window, resizes=3):
+    """Show the window and collect what squeezed() finds at the size it opens at
+    and again after it is resized to the smallest size it then reports.  The
+    smallest size can change once the window is smaller, so it is resized again
+    until it is stable, at most `resizes` times.  Returns (opened_size,
+    minimum_size, problems_when_opened, problems_at_minimum); the window is
+    closed."""
+    window.show()
+    QApplication.processEvents()
+    try:
+        opened = (window.width(), window.height())
+        when_opened = squeezed(window)
+        for _ in range(resizes):
+            hint = window.minimumSizeHint()
+            before = (window.width(), window.height())
+            window.resize(hint)
+            QApplication.processEvents()
+            if (window.width(), window.height()) == before:
+                break
+        smallest = (window.width(), window.height())
+        return opened, smallest, when_opened, squeezed(window)
+    finally:
+        window.close()
