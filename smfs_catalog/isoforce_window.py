@@ -34,7 +34,6 @@ from pathlib import Path
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
-    QHBoxLayout,
     QLabel,
     QListWidget,
     QMainWindow,
@@ -48,7 +47,7 @@ from PyQt6.QtWidgets import (
 
 from . import sample_marks
 from . import style
-from .widgets import SampleMarksToggle
+from .widgets import FlowLayout, LabeledControl, SampleMarksToggle
 from .navigation import build_go_to_row
 from . import db as _db
 from . import export_utils as _export
@@ -128,7 +127,8 @@ class IsoforceWindow(QMainWindow):
                 root.addWidget(hdr)
 
         # ── Navigation row ───────────────────────────────────────────────────
-        nav = QHBoxLayout()
+        # A FlowLayout, so the row wraps instead of setting the window's width.
+        nav = FlowLayout(margin=0, h_spacing=14, v_spacing=4)
 
         self._btn_auto_rev = QPushButton("◀◀")
         self._btn_auto_rev.setCheckable(True)
@@ -162,27 +162,21 @@ class IsoforceWindow(QMainWindow):
         self._counter = QLabel(); self._counter.setFont(font)
         self._fname_label = QLabel(); self._fname_label.setFont(font)
 
-        nav.addWidget(self._btn_auto_rev)
-        nav.addWidget(self._prev_btn)
-        nav.addWidget(self._next_btn)
-        nav.addWidget(self._btn_auto_fwd)
-        nav.addSpacing(12)
-        nav.addWidget(lbl_slow)
-        nav.addWidget(self._speed_slider)
-        nav.addWidget(lbl_fast)
-        nav.addWidget(self._speed_label)
-        nav.addSpacing(16)
+        nav.addWidget(LabeledControl(
+            "", self._btn_auto_rev, self._prev_btn, self._next_btn,
+            self._btn_auto_fwd))
+        nav.addWidget(LabeledControl(
+            "", lbl_slow, self._speed_slider, lbl_fast, self._speed_label))
         nav.addWidget(self._counter)
-        nav.addSpacing(16)
         nav.addWidget(self._fname_label)
-        nav.addStretch()
 
         go_row, self._go_btns = build_go_to_row(
             self, self._current_path, raw_win_fn=lambda: self._raw_win,
             decomp=True)
-        nav.addLayout(go_row)
+        go_widget = QWidget()
+        go_widget.setLayout(go_row)
+        nav.addWidget(go_widget)
 
-        nav.addStretch()
         nav.addWidget(SampleMarksToggle())
         self._export_btn = QPushButton("Export…")
         self._export_btn.setToolTip(
@@ -197,6 +191,7 @@ class IsoforceWindow(QMainWindow):
         # ── Readout row ──────────────────────────────────────────────────────
         self._readout = QLabel("")
         self._readout.setFont(font)
+        self._readout.setWordWrap(True)
         root.addWidget(self._readout)
 
         # ── Main area: plot | track list ────────────────────────────────────
