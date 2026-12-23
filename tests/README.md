@@ -126,6 +126,9 @@ ruptures and fits.**
 - **A21** `test_recorded_curve_results.py`: any change to what the analysis
   computes on the synthetic curves (events, segments, fits, summaries) fails
   here.
+- **A22** `test_landmark_not_found.py`: a contact or snap-off that was not
+  found could be stored as the trace end, faking Contact→snap-off and every
+  landmark measured from it.
 
 **B. Results over many curves: histograms, 2DH, distribution and mixture
 fits, intervals, force spectrum, PCA and clustering.**
@@ -335,7 +338,8 @@ never looks like an empty result.**
   test catalog.
 - **T2** `test_catalog_fixture.py`: a test could open your catalog, or the
   shared test catalog start from wrong data.
-- **T3** `curve_factory.py`: makes the synthetic curves.
+- **T3** `curve_factory.py`: makes the synthetic curves, and two malformed
+  ones (no contact, no snap-off) kept outside the recorded set.
 - **T4** `test_curve_factory.py`: the synthetic curves could show nothing to
   detect, so the tests that use them would check nothing.
 - **T5** `recorded_curve_results.py` and `snapshots/recorded_curve_results.json`:

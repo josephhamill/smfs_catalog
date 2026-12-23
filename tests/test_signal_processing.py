@@ -11,8 +11,8 @@ What is checked:
 (c) The invOLS fit reports the samples it used; a window that does not fit in
     the curve gives no slope (NaN), with indices that say so.
 (d) Contact detection finds where the high-frequency noise starts and stops,
-    and falls back to the last sample when there is none; empty arrays and
-    negative settings are refused.
+    and says not found, None, when there is none; empty arrays and negative
+    settings are refused.
 (e) A duration that is zero, negative or not finite is refused, and an
     unknown bandwidth is never reported as a filter conflict.
 """
@@ -92,7 +92,7 @@ def test_invols_fit_and_degenerate_window_have_unambiguous_indices() -> None:
     assert failed.fit_lo_idx == failed.fit_hi_idx == len(piezo)
 
 
-def test_contact_detectors_find_crossings_and_keep_documented_fallbacks() -> None:
+def test_contact_detectors_find_crossings_and_say_not_found_on_a_quiet_trace() -> None:
     noisy = np.tile(np.array([-1.0, 1.0]), 10)
     quiet = np.zeros(20)
     dc = _decomposed(np.concatenate((noisy, quiet)), np.concatenate((quiet, noisy)))
@@ -103,8 +103,8 @@ def test_contact_detectors_find_crossings_and_keep_documented_fallbacks() -> Non
     assert 15 <= end <= 25
 
     quiet_dc = _decomposed(quiet, quiet)
-    assert find_begin_in_contact(quiet_dc, threshold=0.1, trim_pts=0)[0] == len(quiet) - 1
-    assert find_end_in_contact(quiet_dc, threshold=0.1, trim_pts=0)[0] == len(quiet) - 1
+    assert find_begin_in_contact(quiet_dc, threshold=0.1, trim_pts=0) == (None, 0.1)
+    assert find_end_in_contact(quiet_dc, threshold=0.1, trim_pts=0) == (None, 0.1)
 
 
 def test_contact_detectors_reject_empty_arrays_and_invalid_parameters() -> None:
