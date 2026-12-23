@@ -104,6 +104,7 @@ REFERENCED: dict[str, tuple[str, str]] = {
 _ANALYSIS_LABELS: dict[str, str] = {
     "snapoff_piezo_nm": "Snap-off, abs. piezo",
     "contact_dx_nm":    "Contact→snap-off",
+    "contact_found":    "Contact found",
     "onset_dx_nm":      "Onset from snap-off",
     "rupture_dx_nm":    "Rupture from snap-off",
     "offset_retr":      "Offset",
@@ -154,6 +155,7 @@ _SEG_LABELS: dict[str, str] = {
 DISPLAY_ORDER: tuple[str, ...] = (
     "snapoff_piezo_nm",
     "contact_dx_nm",
+    "contact_found",     # says whether the contact end of Contact→snap-off exists
     "offset_retr",
     "flatness_slope",
     "baseline_rms",
@@ -274,6 +276,7 @@ def set_column_shown(key: str, shown: bool, db_path: str = _db.DEFAULT_DB_PATH) 
 DESCRIPTIONS: dict[str, str] = {
     "snapoff_piezo_nm": "Absolute piezo position where the tip leaves the surface on retract. Plot it against acquisition time to inspect stage drift.",
     "contact_dx_nm": "Piezo travel from approach contact to retract snap-off. It tracks whether the tip engages the surface consistently.",
+    "contact_found": "Whether contact with the surface was found on approach (1 = found, 0 = not found). The curve is analysed either way, but a missing contact suggests a malformed trace; a bound of at least 1 excludes such curves.",
     "rupture_dx_nm": "Commanded piezo travel from snap-off to the outermost rupture, read at the d1 peak. Stage displacement, not extension — the cantilever's own bending is still in it. See Seg rupture extension.",
     "onset_dx_nm": "Commanded piezo travel from snap-off to the start of the outermost rupture's loading ramp. Stage displacement, not extension — see Seg junction extension for the corrected span.",
     "offset_retr": "Deflection baseline offset subtracted before converting deflection to force.",

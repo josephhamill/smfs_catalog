@@ -218,6 +218,8 @@ QUANTITIES: dict[str, Quantity] = {
     "contact_dx_nm":    Quantity(NM, 2),
     "onset_dx_nm":      Quantity(NM, 2),
     "rupture_dx_nm":    Quantity(NM, 2),
+    # 0/1 flag carried as a number so it can be bounded like any criterion.
+    "contact_found":    Quantity(COUNT, 0, integer=True),
     "offset_retr":      Quantity(NM, 4),   # deflection offset, median -0.083
     "flatness_slope":   Quantity(NM_PER_NM, 6),  # deflection / piezo
     "baseline_rms":     Quantity(NM, 4),   # 0.088 .. 3.1

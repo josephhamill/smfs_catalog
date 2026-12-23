@@ -228,7 +228,8 @@ class CurveResult:
 
     Always present (NaN only when that stage could not be computed):
         offset, flatness       — retract baseline
-        contact_z, snapoff_z   — contact / snap-off piezo landmarks (nm)
+        contact_z, snapoff_z   — contact / snap-off piezo landmarks (nm); also
+                                 NaN when the landmark was not found
 
     Event landmarks — present ONLY when `event` is True (NaN otherwise):
         rupture_z, onset_z     — ROI landmarks (nm)
@@ -265,6 +266,7 @@ _BL_KEYS = ("offset_retr", "flatness_slope", "baseline_intercept",
 # invols_r2 deliberately absent — same reason as baseline_r2.
 _IOL_KEYS = ("invols_slope", "invols_intercept",
              "invols_rms", "invols_fit_lo_idx", "invols_fit_hi_idx")
+_CD_KEYS = ("contact_piezo_nm", "snapoff_piezo_nm", "contact_found", "snapoff_idx")
 
 
 class _Baseline(NamedTuple):
@@ -492,7 +494,9 @@ def _fit_contact(curve, p) -> _Contact:
             dc, var_window_ms=float(p.var_window_ms),
             threshold=float(p.thresh_retr), trim_pts=p.trim_pts,
         )
-        return _Contact(float(curve.piezo_appr[ci]), float(curve.piezo_retr[si]), si, dc)
+        contact_z = _NAN if ci is None else float(curve.piezo_appr[ci])
+        snapoff_z = _NAN if si is None else float(curve.piezo_retr[si])
+        return _Contact(contact_z, snapoff_z, si, dc)
     except Exception as exc:
         raise CurveAnalysisError("contact/snap-off detection", exc) from exc
 
@@ -503,42 +507,44 @@ def _contact_stage(curve, p, cache: CacheContext | None, dc) -> _Contact:
     DecomposedCurve the invOLS stage may already hold; it is passed through on
     a cache hit.
 
+    Every outcome is written, including a landmark that was not found (stored
+    as NULL, with `contact_found` 0). Writing it replaces any value an older
+    code version stored for the file, since every read takes the latest row.
+    A stored NULL means "searched, not found" and reads back as NaN.
+
     A cache miss re-decomposes even when `dc` is already set, so the returned
     DecomposedCurve is a new object (Stage1Search.dc identity changes). This
     is long-standing behaviour and is deliberately preserved.
     """
-    contact_z = cache_get(cache, "contact_piezo_nm", p.params_cd)
-    snapoff_z = cache_get(cache, "snapoff_piezo_nm", p.params_cd)
-    if contact_z is None or snapoff_z is None:
-        ct = _fit_contact(curve, p)
-        if not np.isnan(ct.contact_z):
-            _cache_put(cache, "contact_piezo_nm", ct.contact_z, p.params_cd)
-            _cache_put(cache, "snapoff_piezo_nm", ct.snapoff_z, p.params_cd)
-            if ct.snap_idx is not None:
-                _cache_put(cache, "snapoff_idx", float(ct.snap_idx), p.params_cd)
-        return ct
-    # Values hit cache, but the INDEX wasn't necessarily remembered from a
-    # prior pass — recover it so the ROI stage doesn't have to re-run
-    # find_end_in_contact just to get back an index we already have.
-    snap_idx = cache_get(cache, "snapoff_idx", p.params_cd)
-    return _Contact(float(contact_z), float(snapoff_z),
-                    None if snap_idx is None else int(snap_idx), dc)
+    cached = _cache_get_multi(cache, _CD_KEYS, p.params_cd)
+    if all(k in cached for k in _CD_KEYS[:3]):
+        contact_z = cached["contact_piezo_nm"]
+        snapoff_z = cached["snapoff_piezo_nm"]
+        snap_idx = cached.get("snapoff_idx")
+        return _Contact(_NAN if contact_z is None else float(contact_z),
+                        _NAN if snapoff_z is None else float(snapoff_z),
+                        None if snap_idx is None else int(snap_idx), dc)
+    ct = _fit_contact(curve, p)
+    cache_put_multi(cache, {
+        "contact_piezo_nm": None if np.isnan(ct.contact_z) else ct.contact_z,
+        "snapoff_piezo_nm": None if np.isnan(ct.snapoff_z) else ct.snapoff_z,
+        "contact_found":    0.0 if np.isnan(ct.contact_z) else 1.0,
+        "snapoff_idx":      None if ct.snap_idx is None else float(ct.snap_idx),
+    }, p.params_cd)
+    return ct
 
 
 def _fresh_roi(curve, p, offset: float, snap_idx: int | None, dc) -> _Roi:
-    from .signal_processing import decompose_curve, find_end_in_contact
+    from .signal_processing import decompose_curve
     from .roi_detection import compute_detection_signals, rupture_search_bounds
     from .roi_events import find_outer_events
+    if snap_idx is None:
+        # Guard only: analyse_curve returns a non-event for a missing snap-off
+        # before it reaches the ROI stage.
+        return _Roi(_NAN, _NAN, None, None, None, None, None, None, dc)
     try:
         if dc is None:
             dc = decompose_curve(curve, cutoff_hz=float(p.cutoff_hz))
-        if snap_idx is not None:
-            si_roi = snap_idx
-        else:
-            si_roi, _ = find_end_in_contact(
-                dc, var_window_ms=float(p.var_window_ms),
-                threshold=float(p.thresh_retr), trim_pts=p.trim_pts,
-            )
         low_corr = dc.low_retr - offset
         sigs = compute_detection_signals(
             low_retr   = low_corr,
@@ -546,7 +552,7 @@ def _fresh_roi(curve, p, offset: float, snap_idx: int | None, dc) -> _Roi:
             window_pts = p.roi_win_pts,
         )
         lo_band, hi_band = rupture_search_bounds(
-            sigs.piezo, si_roi, float(p.anchor_nm), p.roi_post_mask,
+            sigs.piezo, snap_idx, float(p.anchor_nm), p.roi_post_mask,
         )
         outer_events = find_outer_events(
             sigs, (lo_band, hi_band), p.roi_onset_thr, p.roi_d1_thr,
