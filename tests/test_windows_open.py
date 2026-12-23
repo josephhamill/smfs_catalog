@@ -13,7 +13,9 @@ WLC fit viewer, the isoforce viewer, and the Add data, Remove files, Repoint,
 Define metadata and Date picker dialogs.  A window that raises when it opens,
 or opens empty, fails here; so does one that, showing that data, cannot be
 made small enough for a laptop screen (laptop_screen.py, the screen
-test_window_sizing.py holds the other windows to).  The FFT window is left
+test_window_sizing.py holds the other windows to).  That check runs at the text
+size drawn here, and on Linux again with all text 2.25 times as wide, as
+Windows draws it.  The FFT window is left
 out on purpose: the owner calls it vestigial.
 
 The catalog is made once for the whole file, by the app's own code.  Six files
@@ -292,20 +294,9 @@ def test_date_picker_dialog_lists_each_measured_date_with_its_file_count(analyse
         dlg.close()
 
 
-# On Windows without a screen these three measure wider than the laptop screen
-# (2206, 1578 and 1450 px; 1200, 1229 and 716 px on Linux), because text there
-# measures about twice as wide.  They are expected to fail on Windows until they
-# are measured on a real Windows screen and narrowed where they do not fit.
-_TOO_WIDE_ON_WINDOWS = pytest.mark.xfail(
-    sys.platform == "win32", strict=False,
-    reason="wider than 1440 px on Windows without a screen; not yet checked on a real one")
-
-WINDOWS = ["ForceSpectrumWindow", "CategoricalStatsWindow",
-           pytest.param("WlcViewWindow", marks=_TOO_WIDE_ON_WINDOWS),
-           pytest.param("IsoforceWindow", marks=_TOO_WIDE_ON_WINDOWS),
-           pytest.param("AddDataDialog", marks=_TOO_WIDE_ON_WINDOWS),
-           "RemoveFilesDialog", "RepointDataDialog", "BulkMetadataDialog",
-           "DatePickerDialog"]
+WINDOWS = ["ForceSpectrumWindow", "CategoricalStatsWindow", "WlcViewWindow",
+           "IsoforceWindow", "AddDataDialog", "RemoveFilesDialog",
+           "RepointDataDialog", "BulkMetadataDialog", "DatePickerDialog"]
 
 
 def _build(name, analysed, empty_catalog):
@@ -339,13 +330,23 @@ def _build(name, analysed, empty_catalog):
     return builders[name]()
 
 
+@pytest.mark.parametrize("scale", [
+    pytest.param(1, id="text-as-drawn-here"),
+    pytest.param(laptop_screen.WINDOWS_TEXT_SCALE, id="text-as-wide-as-on-windows",
+                 marks=pytest.mark.skipif(
+                     sys.platform == "win32",
+                     reason="on Windows the plain run already measures text that wide"))])
 @pytest.mark.parametrize("name", WINDOWS)
-def test_the_window_fits_a_laptop_screen(name, analysed, curve_files, catalog):
-    width, height = laptop_screen.minimum_size(_build(name, analysed, catalog))
+def test_the_window_fits_a_laptop_screen(name, scale, analysed, curve_files, catalog):
+    with laptop_screen.text_scaled(scale):
+        width, height = laptop_screen.minimum_size(_build(name, analysed, catalog))
+    print(f"{name}: {width} x {height} px")
+    measured = (f" (measured with text {scale} times as wide, as Windows draws it)"
+                if scale != 1 else "")
     assert width <= laptop_screen.MAX_WIDTH, (
         f"{name} cannot be made narrower than {width} px, so it opens with its "
-        f"right-hand edge off a {laptop_screen.MAX_WIDTH} px screen.")
+        f"right-hand edge off a {laptop_screen.MAX_WIDTH} px screen{measured}.")
     assert height <= laptop_screen.MAX_HEIGHT, (
         f"{name} cannot be made shorter than {height} px, so its title bar lands "
         f"above the top of a {laptop_screen.MAX_HEIGHT} px screen and the window "
-        f"cannot be dragged back.")
+        f"cannot be dragged back{measured}.")

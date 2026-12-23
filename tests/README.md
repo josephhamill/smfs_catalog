@@ -238,7 +238,8 @@ values you type.**
 
 - **E1** `test_windows_open.py`: a window or dialog could fail to open, open
   empty, or open too large for a laptop screen, on a catalog of analysed
-  curves.
+  curves; each window is measured at the text size drawn here and, on Linux,
+  with text 2.25 times as wide, as Windows draws it.
 - **E2** `test_rawcurve_window.py`: the curve viewer could show the wrong
   curve, hide its errors, or draw held curves as empty plots.
 - **E3** `test_class_lineplot_window.py`: the non-events window could show the
@@ -346,7 +347,9 @@ never looks like an empty result.**
 - **T8** `checkstyle.py`: turns each `check(...)` of the story-style files into
   its own reported test.
 - **T9** `laptop_screen.py`: the smallest screen every window must fit,
-  1440 × 900 px, and how E1 and E15 measure a window against it.
+  1440 × 900 px, and how E1 and E15 measure a window against it;
+  `WINDOWS_TEXT_SCALE` (2.25) and `text_scaled` make text that much wider
+  while E1 builds and measures a window.
 
 ## R. Tests that read the app's source
 
@@ -381,7 +384,3 @@ Tests marked as expected to fail still run. The summary counts them as
   computer with no change to the code, because rounding in the last digits of
   the deflection can decide whether its first segment gets a Muggeo fit. On
   Windows it gets none, so these two tests expect a failure there.
-- E1: on Windows without a screen, the WLC viewer, the isoforce viewer and Add
-  data measure wider than 1440 px (2206, 1578 and 1450 px; on Linux 1200, 1229
-  and 716 px), because text there measures about twice as wide. These three
-  expect a failure on Windows until they are measured on a real Windows screen.
