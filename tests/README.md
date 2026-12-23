@@ -242,8 +242,11 @@ values you type.**
   with text 2.25 times as wide, as Windows draws it.  The height is also measured
   with wrapping rows and labels wrapped; the WLC viewer, Isoforce viewer and
   Add data windows must draw nothing over or clipped at their opening size and
-  their smallest; the session header must scale with the text; and stepping
-  through the curves must not move the viewers' buttons.
+  their smallest; the session header must scale with the text and be kept
+  whole in every window that shows it; stepping through the curves must not
+  move the viewers' buttons; the WLC manual row's controls must stay put when
+  its status text changes; and the reserved width of a file-name label must
+  hold the widest name in pixels.
 - **E2** `test_rawcurve_window.py`: the curve viewer could show the wrong
   curve, hide its errors, or draw held curves as empty plots.
 - **E3** `test_class_lineplot_window.py`: the non-events window could show the

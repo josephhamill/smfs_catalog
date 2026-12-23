@@ -484,3 +484,128 @@ def test_stepping_through_the_curves_does_not_move_the_buttons(
                                        f"is {height} px high, not {height0} px")
     finally:
         win.close()
+
+
+def test_reserved_label_widths_hold_every_name_among_names_of_equal_length():
+    """The reserve must come from the widest name in px, not the one with most
+    characters: two names of the same length can differ a lot in width."""
+    from PyQt6.QtWidgets import QLabel
+    from smfs_catalog.widgets import reserve_label_widths
+    paths = ["/d/a/Line0001.ibw", "/d/b/Mwmw0001.ibw", "/d/c/iiii0001.ibw"]
+    assert len({len(os.path.basename(p)) for p in paths}) == 1
+    counter, fname = QLabel(), QLabel()
+    reserve_label_widths(counter, fname, paths)
+    for path in paths:
+        name = os.path.basename(path)
+        fname.setText(name)
+        assert fname.sizeHint().width() <= fname.minimumWidth(), (
+            f"{name} needs {fname.sizeHint().width()} px but {fname.minimumWidth()} "
+            f"px are reserved for the file name")
+    for k in range(1, len(paths) + 1):
+        counter.setText(f"{k} / {len(paths)}")
+        assert counter.sizeHint().width() <= counter.minimumWidth()
+
+
+# What the WLC viewer's manual row shows beside its controls: its shortest and
+# its longest form, as _load_and_fit writes them.
+MANUAL_STATUS_SHORTEST = "Primary: none   Secondary: none"
+MANUAL_STATUS_LONGEST = ("Primary: seg 12   Secondary: seg 12   "
+                         "(stored choice needs review)")
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+def test_the_manual_row_controls_stay_put_when_its_status_text_changes(
+        scale, analysed, curve_files):
+    """The status label is set on the label directly, not by stepping to curves
+    with and without a stored segment choice: the fixture curves have none."""
+    from smfs_catalog.wlc_view_window import WlcViewWindow
+    with laptop_screen.text_scaled(scale):
+        win = _shown(WlcViewWindow(analysed[3], 0, analysed[0], session_info=SESSION_INFO))
+        win.resize(laptop_screen.MAX_WIDTH, 700)
+        QApplication.processEvents()
+        try:
+            row = next(f for f in laptop_screen.flow_layouts(win)
+                       if any(f.itemAt(i).widget() is win._manual_status_label
+                              for i in range(f.count())))
+            combos = [win._view_combo, win._chain_combo]
+
+            def state(text):
+                win._manual_status_label.setText(text)
+                QApplication.processEvents()
+                return ([c.mapTo(win, c.rect().topLeft()).x() for c in combos],
+                        row.geometry().height())
+
+            short_x, short_height = state(MANUAL_STATUS_SHORTEST)
+            long_x, long_height = state(MANUAL_STATUS_LONGEST)
+        finally:
+            win.close()
+    assert long_x == short_x, (
+        f"the View and Chain model boxes are at x = {short_x} with the shortest "
+        f"status text and at x = {long_x} with the longest")
+    assert long_height == short_height, (
+        f"the manual row is {short_height} px high with the shortest status text "
+        f"and {long_height} px with the longest")
+
+
+def _header_windows(analysed, catalog):
+    """{name: builder} of the windows that draw the session header and that
+    the suite can build, each given SESSION_INFO."""
+    from smfs_catalog.categorical_window import CategoricalStatsWindow
+    from smfs_catalog.class_lineplot_window import ClassLinePlotWindow
+    from smfs_catalog.decomposition_window import DecompositionWindow
+    from smfs_catalog.display_roi import ROIWindow
+    from smfs_catalog.event_summary_window import EventSummaryWindow
+    from smfs_catalog.fft_window import FftWindow
+    from smfs_catalog.normalized_2dh_window import Normalized2DHWindow
+    from smfs_catalog.rawcurve_window import RawCurveWindow
+    from smfs_catalog.variable_window import VariableStatsWindow
+    import fakeworker
+    db_path, _, _, event_paths = analysed
+    return {
+        "CategoricalStatsWindow": lambda: CategoricalStatsWindow(
+            "event", "Event", [(r["path"], r["event"]) for r in db.list_queue(db_path)],
+            db_path, session_info=SESSION_INFO),
+        "ClassLinePlotWindow": lambda: ClassLinePlotWindow(
+            "non_event", db_path, session_info=SESSION_INFO),
+        "DecompositionWindow": lambda: DecompositionWindow(
+            db_path, session_info=SESSION_INFO),
+        "ROIWindow": lambda: ROIWindow(db_path, session_info=SESSION_INFO),
+        "EventSummaryWindow": lambda: EventSummaryWindow(
+            [], db_path, session_info=SESSION_INFO),
+        "FftWindow": lambda: FftWindow(session_info=SESSION_INFO),
+        "Normalized2DHWindow": lambda: Normalized2DHWindow(
+            [], db_path, SESSION_INFO),
+        "RawCurveWindow": lambda: RawCurveWindow(
+            fakeworker.FakeWorker(), db_path=db_path, session_info=SESSION_INFO),
+        "VariableStatsWindow": lambda: VariableStatsWindow(
+            "seg_force_pN", event_paths, db_path, session_info=SESSION_INFO),
+    }
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+@pytest.mark.parametrize("name", [
+    "CategoricalStatsWindow", "ClassLinePlotWindow", "DecompositionWindow",
+    "ROIWindow", "EventSummaryWindow", "FftWindow", "Normalized2DHWindow",
+    "RawCurveWindow", "VariableStatsWindow", "WlcViewWindow", "IsoforceWindow"])
+def test_the_session_header_is_kept_whole_in_every_window_that_shows_it(
+        name, scale, analysed, curve_files, catalog):
+    with laptop_screen.text_scaled(scale):
+        if name in ("WlcViewWindow", "IsoforceWindow"):
+            window = _build(name, analysed, catalog)
+        else:
+            window = _header_windows(analysed, catalog)[name]()
+        opened, smallest, when_opened, at_minimum = (
+            laptop_screen.squeezed_when_opened_and_at_minimum(window))
+    # Only the header is judged here: what else a window squeezes is the business
+    # of its own tests.
+    header = f"the label {SESSION_INFO['experimentalist']!r}"[:-1]
+    when_opened = [p for p in when_opened if header in p]
+    at_minimum = [p for p in at_minimum if header in p]
+    report = []
+    if when_opened:
+        report.append(f"at {opened[0]}x{opened[1]}, the size it opens at: "
+                      + "; ".join(when_opened))
+    if at_minimum:
+        report.append(f"at {smallest[0]}x{smallest[1]}, the smallest size it reports: "
+                      + "; ".join(at_minimum))
+    assert not report, f"{name}, text {scale} times as wide: " + " | ".join(report)
