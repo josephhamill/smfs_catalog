@@ -18,7 +18,17 @@ What is checked:
     landmark was detected;
 (c) the invOLS fit offset, the invOLS fit window and the baseline anchor
     width accept any value from their method's own floor up to the largest
-    the box can hold, and the value is saved.
+    the box can hold, and the value is saved;
+(d) the shaded invOLS region on the Low plot covers the samples the invOLS
+    fit uses, each edge half a sample outside them;
+(e) converting the region to the two invOLS parameters and back gives the
+    parameters that drew it, including a window reaching past the start of the
+    approach;
+(f) dragging the region, whole or by one edge, gives the offset and window
+    that cover the samples under the new edges, capped at the turnaround;
+(g) the end of a drag saves both invOLS parameters, redraws the curve and
+    announces the change once, a drag that changes nothing writes nothing, and
+    redrawing a curve writes and announces nothing.
 """
 
 from __future__ import annotations
@@ -27,10 +37,15 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
+import pytest
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from smfs_catalog import decomposition_window as dw  # noqa: E402
+from smfs_catalog import signal_processing  # noqa: E402
 
 
 class _Line:
@@ -140,5 +155,202 @@ def test_fit_and_baseline_regions_have_no_fixed_cap(tmp_path):
             box.setValue(above_old_cap)
             assert box.value() == above_old_cap, key
             assert dw._db.load_analysis_params(db_path)[key] == above_old_cap, key
+    finally:
+        win.close()
+
+
+@pytest.mark.parametrize("n_appr, offset, window", [(1000, 50, 200), (300, 0, 2)])
+def test_invols_region_covers_the_fitted_samples(n_appr, offset, window):
+    """The region's edges sit half a sample outside the samples the fit uses."""
+    piezo = np.linspace(0.0, 100.0, n_appr)
+    low = 0.5 * piezo + 3.0
+    fit = signal_processing.fit_approach_invols(low, piezo, offset, window)
+
+    region = dw._region_from_invols(n_appr, offset, window)
+
+    assert region == (fit.fit_lo_idx - 0.5, fit.fit_hi_idx - 0.5)
+
+
+@pytest.mark.parametrize("n_appr, offset, window", [
+    (1000, 50, 200),
+    (1000, 0, 2),
+    (100, 50, 200),   # window reaches past the start of the approach: kept
+])
+def test_invols_region_converts_both_ways(n_appr, offset, window):
+    """Parameters to region and back gives the parameters that drew it."""
+    left, right = dw._region_from_invols(n_appr, offset, window)
+
+    assert dw._invols_from_region(left, right, n_appr, offset, window) == (offset, window)
+
+
+_DRAG_SHIFT = [12.3, -7.6, 80.0]
+
+
+@pytest.mark.parametrize("left, right, offset, window", [
+    (749.5 + _DRAG_SHIFT[0], 949.5 + _DRAG_SHIFT[0], 38, 200),    # whole region +12.3
+    (749.5 + _DRAG_SHIFT[1], 949.5 + _DRAG_SHIFT[1], 58, 200),    # whole region -7.6
+    (749.5 + _DRAG_SHIFT[2], 949.5 + _DRAG_SHIFT[2], 0, 200),     # past the turnaround
+    (729.3, 949.5, 50, 220),                                      # left edge moved
+    (749.5, 939.1, 60, 190),                                      # right edge moved
+    (749.5, 1100.0, 0, 250),                                      # right edge past the turnaround
+    (940.2, 941.0, 58, 2),                                        # edges pulled together
+])
+def test_invols_region_drag_gives_expected_parameters(left, right, offset, window):
+    """A drag of the region maps to the offset and window under its new edges."""
+    result = dw._invols_from_region(left, right, 1000, 50, 200)
+
+    assert result == (offset, window)
+    assert all(type(v) is int for v in result)
+
+
+class _Region:
+    def __init__(self, rgn):
+        self._rgn = rgn
+
+    def getRegion(self):
+        return self._rgn
+
+    def setRegion(self, rgn):
+        self._rgn = rgn
+
+    def blockSignals(self, _blocked):
+        return False
+
+
+def _region_probe(region, n_appr=1000):
+    probe = type("Probe", (), {})()
+    probe._n_appr = n_appr
+    probe._invols_offset_pts = 50
+    probe._invols_window_pts = 200
+    probe._invols_region = _Region(region)
+    probe._invols_offset_spinbox = _SpinBox()
+    probe._invols_window_spinbox = _SpinBox()
+    probe._current_curve = object()
+    probe._db_path = "catalog.db"
+    probe._profile_saves = 0
+
+    def save_profile():
+        probe._profile_saves += 1
+
+    probe._save_user_profile = save_profile
+    probe.analysis_params_changed = _Signal()
+    probe.redrawn = []
+    probe.update_curve = probe.redrawn.append
+    return probe
+
+
+def _record_writes(monkeypatch):
+    writes = []
+    monkeypatch.setattr(
+        dw._db, "update_analysis_param",
+        lambda key, value, path: writes.append((key, value, path)),
+    )
+    return writes
+
+
+def test_invols_region_drag_saves_redraws_and_announces_once(monkeypatch):
+    """Dropping the region writes both parameters and redraws, announcing once."""
+    writes = _record_writes(monkeypatch)
+    probe = _region_probe((749.5 + 12.3, 949.5 + 12.3))
+
+    dw.DecompositionWindow._on_invols_region_moved(probe)
+
+    assert sorted(writes) == [
+        ("invols_offset_pts", 38.0, "catalog.db"),
+        ("invols_window_pts", 200.0, "catalog.db"),
+    ]
+    assert probe._invols_offset_spinbox.value == 38
+    assert probe._invols_window_spinbox.value == 200
+    assert probe._invols_offset_pts == 38
+    assert probe._invols_window_pts == 200
+    assert probe.redrawn == [probe._current_curve]
+    assert probe._profile_saves == 1
+    assert probe.analysis_params_changed.count == 1
+
+
+def test_invols_region_drag_that_changes_nothing_writes_nothing(monkeypatch):
+    """A nudge that leaves the same samples puts the region back and saves nothing."""
+    writes = _record_writes(monkeypatch)
+    probe = _region_probe((749.5 + 0.3, 949.5 + 0.3))
+
+    dw.DecompositionWindow._on_invols_region_moved(probe)
+
+    assert writes == []
+    assert probe.redrawn == []
+    assert probe.analysis_params_changed.count == 0
+    assert probe._profile_saves == 0
+    assert probe._invols_offset_pts == 50
+    assert probe._invols_window_pts == 200
+    assert probe._invols_region.getRegion() == (749.5, 949.5)
+
+
+def test_invols_region_drag_without_approach_does_nothing(monkeypatch):
+    """With no approach loaded a region move writes and calls nothing."""
+    writes = _record_writes(monkeypatch)
+    probe = _region_probe((749.5 + 12.3, 949.5 + 12.3), n_appr=0)
+
+    dw.DecompositionWindow._on_invols_region_moved(probe)
+
+    assert writes == []
+    assert probe.redrawn == []
+    assert probe.analysis_params_changed.count == 0
+    assert probe._profile_saves == 0
+    assert probe._invols_offset_pts == 50
+    assert probe._invols_window_pts == 200
+
+
+def test_invols_region_in_the_window_follows_and_sets_the_parameters(tmp_path, monkeypatch):
+    """In a real window the region shows the fit, follows the boxes and sets them."""
+    from PyQt6.QtWidgets import QApplication
+    _app = QApplication.instance() or QApplication([])  # named, so it outlives the window
+    from curve_factory import make_curve
+
+    db_path = str(tmp_path / "catalog.sqlite")
+    dw._db.initialise(db_path)
+    win = dw.DecompositionWindow(db_path)
+    try:
+        curve = make_curve("one_rupture")
+        win.update_curve(curve)
+        emitted = []
+        win.analysis_params_changed.connect(lambda: emitted.append(1))
+        n = win._n_appr
+
+        # The region covers the fitted samples, ending where the drawn fit line does.
+        region = win._invols_region
+        fit_x = win._invols_fit_line.getData()[0]
+        assert region.isVisible()
+        assert region.getRegion() == dw._region_from_invols(n, 50, 200)
+        assert region.getRegion() == (fit_x[0] - 0.5, fit_x[-1] + 0.5)
+
+        # Typing in the offset box moves the region.
+        win._invols_offset_spinbox.setValue(80)
+        assert region.getRegion() == (n - 280.5, n - 80.5)
+        emitted.clear()
+
+        # Dropping the whole region 10 samples earlier.
+        region.setRegion((n - 290.5, n - 90.5))
+        assert win._invols_offset_spinbox.value() == 90
+        assert win._invols_window_spinbox.value() == 200
+        params = dw._db.load_analysis_params(db_path)
+        assert params["invols_offset_pts"] == 90
+        assert params["invols_window_pts"] == 200
+        assert region.getRegion() == (n - 290.5, n - 90.5)
+        assert len(emitted) == 1
+
+        # Dragging only the left edge widens the window.
+        region.setRegion((n - 300.3, n - 90.5))
+        assert win._invols_offset_spinbox.value() == 90
+        assert win._invols_window_spinbox.value() == 210
+        params = dw._db.load_analysis_params(db_path)
+        assert params["invols_offset_pts"] == 90
+        assert params["invols_window_pts"] == 210
+        assert len(emitted) == 2
+
+        # Redrawing the curve writes nothing and announces nothing.
+        writes = _record_writes(monkeypatch)
+        emitted.clear()
+        win.update_curve(curve)
+        assert writes == []
+        assert emitted == []
     finally:
         win.close()

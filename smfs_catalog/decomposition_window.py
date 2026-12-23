@@ -6,6 +6,7 @@
 # (at your option) any later version. See the LICENSE file in the
 # repository root, or <https://www.gnu.org/licenses/>.
 
+import math
 import os
 import numpy as np
 import pyqtgraph as pg
@@ -85,6 +86,46 @@ def _seed_threshold_box(spin, key: str, stored_nm2: float) -> None:
     _quant.configure_spinbox(spin, key, decimals=_quant.decimals_for(key, shown))
     with signals_blocked(spin):
         spin.setValue(shown)
+
+
+# Absorbs floating-point error only when comparing a region's width to the window.
+_REGION_WIDTH_TOL = 1e-6
+
+
+def _region_from_invols(n_appr: int, offset_pts: int, window_pts: int) -> tuple[float, float]:
+    """Edges of the invOLS region drawn for an offset and a window.
+
+    fit_approach_invols fits samples lo..hi-1 with hi = n_appr - offset_pts and
+    lo = hi - window_pts.  Each edge lies half a sample outside the fitted
+    samples, as the approach/retract divider does (n_appr - 0.5), so the
+    region's width equals the window.
+    """
+    hi = n_appr - offset_pts
+    lo = hi - window_pts
+    return (lo - 0.5, hi - 0.5)
+
+
+def _invols_from_region(left: float, right: float, n_appr: int,
+                        offset_pts: int, window_pts: int) -> tuple[int, int]:
+    """(offset, window) for the region dragged to (left, right).
+
+    offset_pts and window_pts are the values that drew the region before the
+    drag.  The right edge stops at the turnaround.  A region whose width is
+    still the window was moved whole: the window is kept and the offset follows
+    the right edge.  Otherwise an edge moved, and the window is the number of
+    samples between the edges, at least 2, ending at the right edge.  Values
+    are quantised and held within their boxes' ranges.
+    """
+    hi = min(math.floor(right) + 1, n_appr)
+    offset = n_appr - hi
+    if abs((right - left) - window_pts) < _REGION_WIDTH_TOL:
+        window = window_pts
+    else:
+        window = max(2, hi - math.ceil(left))
+    offset = int(_quant.quantize("invols_offset_pts", offset))
+    window = int(_quant.quantize("invols_window_pts", window))
+    return (max(0, min(_quant.SPIN_INT_MAX, offset)),
+            max(2, min(_quant.SPIN_INT_MAX, window)))
 
 
 # ── Decomposition window ──────────────────────────────────────────────────────
@@ -335,7 +376,10 @@ class DecompositionWindow(QWidget):
             "that converts deflection into force.\n\n"
             "If the offset and window together reach past the start of the "
             "approach, no slope can be fitted and the curve is not analysed: "
-            "its readouts show \"—\".")
+            "its readouts show \"—\".\n\n"
+            "You can also drag the shaded band on the Low panel, or one of its "
+            "edges, instead of typing; either way the boxes and the stored "
+            "values are the same numbers.")
         self._invols_offset_spinbox.valueChanged.connect(self._on_invols_offset_spinbox)
         ctrl_layout.addWidget(LabeledControl(
             "invOLS off:", self._invols_offset_spinbox))
@@ -350,7 +394,10 @@ class DecompositionWindow(QWidget):
             "This slope is what turns raw deflection into force, so it scales "
             "every force in the app. The fitted slope and RMS residual are shown "
             "beside it. If the window reaches past the start of the approach, "
-            "no slope can be fitted and the curve is not analysed.")
+            "no slope can be fitted and the curve is not analysed.\n\n"
+            "You can also drag the shaded band on the Low panel, or one of its "
+            "edges, instead of typing; either way the boxes and the stored "
+            "values are the same numbers.")
         self._invols_window_spinbox.valueChanged.connect(self._on_invols_window_spinbox)
 
         self._invols_label = QLabel("")
@@ -483,6 +530,18 @@ class DecompositionWindow(QWidget):
         self._invols_fit_line = self._plt_low.plot(
             [], [], pen=style.model_pen(style.INK, alpha=255)
         )
+        # Shaded band over the samples the invOLS fit uses; dragging it or an
+        # edge sets the offset and window boxes.  ignoreBounds because pyqtgraph
+        # counts a region in the x auto-range, and a long window would widen
+        # the axis.
+        self._invols_region = pg.LinearRegionItem(
+            values=(0, 1), movable=True,
+            brush=style.band_brush(style.INK, style.A_FILL),
+            pen=style.hair_pen(style.INK_MUTED, style=Qt.PenStyle.SolidLine))
+        self._invols_region.setZValue(-10)          # behind the traces
+        self._invols_region.setVisible(False)
+        self._invols_region.sigRegionChangeFinished.connect(self._on_invols_region_moved)
+        self._plt_low.addItem(self._invols_region, ignoreBounds=True)
 
         # ── Baseline fit overlay — low plot, retract anchor region ──────────
         # Same idea as the invOLS line above: bold black segment through the
@@ -800,6 +859,32 @@ class DecompositionWindow(QWidget):
             self.update_curve(self._current_curve)
         self.analysis_params_changed.emit()
 
+    def _on_invols_region_moved(self) -> None:
+        """Drag finished — set the invOLS offset and window from the region's edges."""
+        if self._n_appr == 0:
+            return
+        left, right = self._invols_region.getRegion()
+        offset, window = _invols_from_region(
+            left, right, self._n_appr,
+            self._invols_offset_pts, self._invols_window_pts)
+        if offset == self._invols_offset_pts and window == self._invols_window_pts:
+            # A click or a nudge under half a sample: put the region back.
+            with signals_blocked(self._invols_region):
+                self._invols_region.setRegion(_region_from_invols(
+                    self._n_appr, self._invols_offset_pts, self._invols_window_pts))
+            return
+        with signals_blocked(self._invols_offset_spinbox, self._invols_window_spinbox):
+            self._invols_offset_spinbox.setValue(offset)
+            self._invols_window_spinbox.setValue(window)
+        self._invols_offset_pts = offset
+        self._invols_window_pts = window
+        _db.update_analysis_param('invols_offset_pts', float(offset), self._db_path)
+        _db.update_analysis_param('invols_window_pts', float(window), self._db_path)
+        self._save_user_profile()
+        if self._current_curve is not None:
+            self.update_curve(self._current_curve)
+        self.analysis_params_changed.emit()
+
     def _on_anchor_spinbox(self, value: int) -> None:
         self._anchor_nm = float(value)
         _db.update_analysis_param('baseline_anchor_nm', float(value), self._db_path)
@@ -1079,6 +1164,13 @@ class DecompositionWindow(QWidget):
         # a curve whose invols_slope was cached before diagnostics started
         # being persisted; it clears itself the next time that curve is
         # re-analysed under the current params.
+        # The region is drawn from the parameters, so it stays a drag target
+        # when the fit fails.  setRegion emits sigRegionChangeFinished itself,
+        # so an unblocked redraw would run the drag handler.
+        with signals_blocked(self._invols_region):
+            self._invols_region.setRegion(_region_from_invols(
+                n_appr, self._invols_offset_pts, self._invols_window_pts))
+        self._invols_region.setVisible(True)
         if result is not None and not np.isnan(result.invols_slope) \
                 and stage1 is not None and stage1.invols_fit_lo_idx is not None:
             lo, hi = stage1.invols_fit_lo_idx, stage1.invols_fit_hi_idx
@@ -1175,6 +1267,6 @@ class DecompositionWindow(QWidget):
         for line in (
             self._low_contact, self._low_snapoff,
             self._thresh_appr, self._thresh_retr,
-            self._anchor_line,
+            self._anchor_line, self._invols_region,
         ):
             line.setVisible(False)
