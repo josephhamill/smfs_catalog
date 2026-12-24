@@ -612,9 +612,9 @@ def test_the_session_header_is_kept_whole_in_every_window_that_shows_it(
 
 
 def test_a_widget_kept_at_its_minimum_height_is_freed_without_a_garbage_collector_pass():
-    """keep_minimum_height must not leave a reference cycle: a closed window is
-    to be freed when the last reference to it goes, not when the collector next
-    runs."""
+    """keep_minimum_height must not leave a reference cycle: the window is freed
+    when Python drops its last reference to it, not when the collector next
+    runs.  No deleteLater: Qt would then free it whatever Python still holds."""
     import gc
     import weakref
     from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
@@ -626,9 +626,7 @@ def test_a_widget_kept_at_its_minimum_height_is_freed_without_a_garbage_collecto
         QVBoxLayout(widget).addWidget(QLabel("text"))
         keep_minimum_height(widget)
         alive = weakref.ref(widget)
-        widget.deleteLater()
         del widget
-        QApplication.processEvents()
         assert alive() is None, "the widget is still alive after its last reference went"
     finally:
         gc.enable()
