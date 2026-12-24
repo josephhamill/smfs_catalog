@@ -211,7 +211,11 @@ class VariableStatsWindow(QMainWindow):
         font = style.font(self._info.font(), size_pt=style.FONT_SMALL_PT)
         self._info.setFont(font)
         # Wraps, so a long owner and readout line cannot set the window's width.
+        # Its minimum width is a floor for the window's: narrower, the wrapped
+        # lines need more height than a laptop screen has with text as wide as
+        # on Windows.
         self._info.setWordWrap(True)
+        self._info.setMinimumWidth(1000)
         root.addWidget(self._info)
 
         # Readout for the user's current selection (file + value + date).
