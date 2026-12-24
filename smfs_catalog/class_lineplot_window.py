@@ -118,9 +118,6 @@ class ClassLinePlotWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         keep_minimum_height(central)
-        # Narrower than this, its wrapped explanation lines need more height
-        # than a laptop screen has when text is drawn as wide as on Windows.
-        central.setMinimumWidth(900)
         root = QVBoxLayout(central)
         root.setSpacing(4)
         root.setContentsMargins(8, 6, 8, 6)
@@ -144,6 +141,10 @@ class ClassLinePlotWindow(QMainWindow):
             "or contour-length summary is shown: a non-event has neither."
         )
         purpose.setWordWrap(True)
+        # A floor for the window's width, kept on this label so a wider row
+        # still widens the window: narrower than this, the wrapped lines need
+        # more height than a laptop screen has with text as wide as on Windows.
+        purpose.setMinimumWidth(900)
         purpose.setStyleSheet(style.qss_inset())
         root.addWidget(purpose)
 
@@ -482,7 +483,11 @@ class ClassLinePlotWindow(QMainWindow):
         queue = _db.list_queue(self._db_path)
         self._rows = [r for r in queue if r["event"] == self._classification]
         self._cohort_paths = [r["path"] for r in self._rows]
-        reserve_label_widths(self._counter, self._fname_label, self._cohort_paths)
+        # Re-measured only when the cohort changes: this runs on every
+        # classified batch, and measuring every name takes ~0.4 s at 40 000.
+        if self._cohort_paths != getattr(self, "_reserved_for", None):
+            reserve_label_widths(self._counter, self._fname_label, self._cohort_paths)
+            self._reserved_for = list(self._cohort_paths)
         self._event_paths  = [r["path"] for r in queue if r["event"] == "event"]
         with signals_blocked(self._list):
             self._list.clear()

@@ -217,6 +217,7 @@ class VariableStatsWindow(QMainWindow):
         # Readout for the user's current selection (file + value + date).
         self._sel_label = QLabel("")
         self._sel_label.setFont(font)
+        self._sel_label.setWordWrap(True)
         root.addWidget(self._sel_label)
 
         # Options row — the drift-fit toggle's home.
@@ -241,8 +242,11 @@ class VariableStatsWindow(QMainWindow):
         self._drift_lbl = QLabel("")
         self._drift_lbl.setFont(font)
         self._drift_lbl.setStyleSheet(style.qss_text())
-        rel_row.addWidget(self._drift_lbl)
         root.addLayout(rel_row)
+        # On a line of its own and wrapped, so a long readout neither widens
+        # the window nor pushes the row's controls about.
+        self._drift_lbl.setWordWrap(True)
+        root.addWidget(self._drift_lbl)
 
         # Cluster colouring projects the 2DH clustering onto this
         # variable's timeseries, so drift can be read per cluster.
