@@ -400,12 +400,13 @@ def find_begin_in_contact(
     var_window_ms: float = _DEFAULT_VAR_WINDOW_MS,
     threshold:     float = _DEFAULT_VAR_THRESHOLD,
     trim_pts:      int   = _TRIM_PTS,
-) -> tuple[int, float]:
+) -> tuple[int | None, float]:
     """
     Return (index, threshold) for the contact onset on approach.
 
     index     : index into the original dc.low_appr / dc.high_appr arrays where
-                the tip first touches the surface.  Returns 0 on fallback.
+                the tip first touches the surface.  None when no point's moving
+                variance exceeds the threshold.
     threshold : the variance threshold (nm²) passed in directly — the first
                 point where the moving variance exceeds this value is the
                 contact onset.  Useful for plotting.
@@ -432,13 +433,11 @@ def find_begin_in_contact(
     # Skip the turnaround region before searching.
     search_start = trim_pts
 
-    contact_end_rev = 0   # fallback: report contact at the very end of approach
     for i in range(search_start, n):
         if var[i] > threshold:
-            contact_end_rev = i
-            break
+            return (n - 1) - i, float(threshold)
 
-    return (n - 1) - contact_end_rev, float(threshold)
+    return None, float(threshold)
 
 
 # ── 1g. find_end_in_contact ───────────────────────────────────────────────────
@@ -448,12 +447,12 @@ def find_end_in_contact(
     var_window_ms: float = _DEFAULT_VAR_WINDOW_MS,
     threshold:     float = _DEFAULT_VAR_THRESHOLD,
     trim_pts:      int   = _TRIM_PTS,
-) -> tuple[int, float]:
+) -> tuple[int | None, float]:
     """
     Return (index, threshold) for snap-off on retract.
 
     index     : index into dc.low_retr / dc.high_retr where contact ends.
-                Returns len(dc.high_retr) - 1 on fallback.
+                None when no point's moving variance exceeds the threshold.
     threshold : the variance threshold (nm²) passed in directly — the first
                 point where the moving variance exceeds this value is snap-off.
                 Useful for plotting.
@@ -481,4 +480,4 @@ def find_end_in_contact(
         if var[i] > threshold:
             return i, float(threshold)
 
-    return n - 1, float(threshold)   # fallback
+    return None, float(threshold)

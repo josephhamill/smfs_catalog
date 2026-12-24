@@ -765,7 +765,9 @@ class _TwoDHWindowBase(QMainWindow):
                 self._db_path,
             )
             d = cached.get(_db.normalize_path(file_path), {})
-        if any(k not in d for k in ["snapoff_piezo_nm", "offset_retr", "invols_slope"]):
+        # A stored NULL (a landmark that was not found) is as missing as no row.
+        if any(d.get(k, (None,))[0] is None
+               for k in ["snapoff_piezo_nm", "offset_retr", "invols_slope"]):
             return None
         try:
             curve = load_force_curve(file_path)

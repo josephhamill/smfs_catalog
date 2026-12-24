@@ -22,6 +22,14 @@ the detector sees two separate outer events instead of one),
 rising_two_rupture (the second chain lets go at a higher force than the first,
 so the curve has an isoforce crossing).
 
+Two further curves are malformed on purpose (see MALFORMED_VARIANTS): no_contact
+(the approach is as quiet off the surface as on it, so the approach search
+finds no contact) and no_snapoff (a flat approach, and a retract as quiet off
+the surface as on it, so the retract search finds no snap-off).  They sit in
+their own dictionary because VARIANTS is the set of curves on which both
+landmarks are found, which the recorded results and the windows rely on;
+make_curve takes a key of either.
+
 Conventions, matching the loader (see tests/test_force_sign.py):
   * piezo is positive away from the surface; the retract piezo increases;
   * defl = INVOLS * (bending in nm), INVOLS negative, so raw deflection is
@@ -65,6 +73,9 @@ class Variant:
     # fraction of its contour length at which each chain lets go; empty means
     # BREAK_FRACTION for every chain
     break_fractions: tuple[float, ...] = ()
+    # free-lever noise of the approach and of the retract alone; None means free_sigma_nm
+    approach_sigma_nm: float | None = None
+    retract_sigma_nm: float | None = None
 
 
 VARIANTS = {
@@ -74,6 +85,12 @@ VARIANTS = {
     "noisy_two_rupture": Variant((350.0, 450.0), 1.2),
     "two_outer_events": Variant((160.0, 170.0), 0.4, gap_nm=60.0, start_nm=110.0),
     "rising_two_rupture": Variant((350.0, 450.0), 0.5, break_fractions=(0.85, 0.93)),
+}
+
+# Curves on which a landmark search finds nothing; not part of VARIANTS.
+MALFORMED_VARIANTS = {
+    "no_contact": Variant((350.0,), 0.5, approach_sigma_nm=CONTACT_SIGMA_NM),
+    "no_snapoff": Variant((), 0.5, retract_sigma_nm=CONTACT_SIGMA_NM),
 }
 
 # The one variant and rupture algorithm whose result depends on the computer:
@@ -121,7 +138,9 @@ def _noise(rng: np.random.Generator, z: np.ndarray, free_sigma: float) -> np.nda
     return rng.standard_normal(z.size) * sigma
 
 
-def _approach(rng: np.random.Generator, free_sigma: float) -> tuple[np.ndarray, np.ndarray]:
+def _approach(rng: np.random.Generator, variant: Variant) -> tuple[np.ndarray, np.ndarray]:
+    free_sigma = (variant.free_sigma_nm if variant.approach_sigma_nm is None
+                  else variant.approach_sigma_nm)
     z = np.arange(APPROACH_FROM_NM, TURNAROUND_NM, -STEP_NM)
     defl = np.where(z < 0.0, INVOLS * z, 0.0)
     return z, defl + _noise(rng, z, free_sigma)
@@ -130,14 +149,16 @@ def _approach(rng: np.random.Generator, free_sigma: float) -> tuple[np.ndarray, 
 def _retract(rng: np.random.Generator, variant: Variant) -> tuple[np.ndarray, np.ndarray]:
     z = np.arange(TURNAROUND_NM, RETRACT_TO_NM, STEP_NM)
     defl = np.where(z < 0.0, INVOLS * z, INVOLS * _bending_nm(z, variant))
-    return z, defl + _noise(rng, z, variant.free_sigma_nm)
+    free_sigma = (variant.free_sigma_nm if variant.retract_sigma_nm is None
+                  else variant.retract_sigma_nm)
+    return z, defl + _noise(rng, z, free_sigma)
 
 
 def make_curve(variant: str) -> ForceCurve:
-    """The named synthetic curve (a key of VARIANTS), identical on every call."""
-    spec = VARIANTS[variant]
+    """The named synthetic curve (a key of VARIANTS or MALFORMED_VARIANTS), identical on every call."""
+    spec = VARIANTS[variant] if variant in VARIANTS else MALFORMED_VARIANTS[variant]
     rng = np.random.default_rng(0)
-    piezo_appr, defl_appr = _approach(rng, spec.free_sigma_nm)
+    piezo_appr, defl_appr = _approach(rng, spec)
     piezo_retr, defl_retr = _retract(rng, spec)
     return ForceCurve(
         path=f"synthetic_{variant}.ibw",

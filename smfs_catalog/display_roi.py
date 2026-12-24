@@ -22,7 +22,8 @@
 #
 # Overlays on every panel:
 #   - translucent band over the far-baseline anchor region (excluded from search)
-#   - translucent band over the post-snap-off mask region (excluded from search)
+#   - translucent band over the post-snap-off mask region (excluded from search;
+#     hidden when no snap-off was found)
 #   - per ROI: onset (orange dash) / return (orange dot) boundary lines
 #   - per rupture: a vertical line, GREEN for the outer/terminal rupture that
 #     opened the ROI, MAGENTA for any inner sub-event rupture inside it — see
@@ -720,13 +721,18 @@ class ROIWindow(QWidget):
         n = len(px)
         anchor_lo = float(px[res.mask_anchor_idx])   if 0 <= res.mask_anchor_idx   < n else float(px[-1])
         anchor_hi = float(px[-1])
-        snap_lo   = float(px[snapoff_idx])           if 0 <= snapoff_idx          < n else float(px[0])
-        snap_hi   = float(px[res.mask_postsnap_idx - 1]) if 0 < res.mask_postsnap_idx <= n else snap_lo
 
         for region in self._overlays["anchor"]:
             region.setRegion((min(anchor_lo, anchor_hi), max(anchor_lo, anchor_hi)))
-        for region in self._overlays["postsnap"]:
-            region.setRegion((min(snap_lo, snap_hi), max(snap_lo, snap_hi)))
+        if snapoff_idx is None:
+            for region in self._overlays["postsnap"]:
+                region.setVisible(False)
+        else:
+            snap_lo = float(px[snapoff_idx]) if 0 <= snapoff_idx < n else float(px[0])
+            snap_hi = float(px[res.mask_postsnap_idx - 1]) if 0 < res.mask_postsnap_idx <= n else snap_lo
+            for region in self._overlays["postsnap"]:
+                region.setRegion((min(snap_lo, snap_hi), max(snap_lo, snap_hi)))
+                region.setVisible(True)
 
         # events already carries every segment's
         # WLC fit — compute_curve_events_coords applied both internally — so
@@ -735,7 +741,10 @@ class ROIWindow(QWidget):
         self._draw_fx(
             events, curve, res.dc.low_retr, res.offset, res.invols, res.snap_piezo,
         )
-        self._status_label.setText(self._multi_status(events))
+        if snapoff_idx is None:
+            self._status_label.setText("No snap-off found: no search band")
+        else:
+            self._status_label.setText(self._multi_status(events))
 
     def _clear(self) -> None:
         """Clear all curves on load error."""

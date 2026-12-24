@@ -133,18 +133,24 @@ class RuptureSearchResult:
 
 def rupture_search_bounds(
     piezo: np.ndarray,
-    snapoff_idx: int,
+    snapoff_idx: int | None,
     anchor_nm: float,
     post_snapoff_mask_nm: float,
-) -> tuple[int, int]:
-    """Return the shared [post-snap-off, baseline-anchor) search band."""
+) -> tuple[int | None, int]:
+    """Return the shared [post-snap-off, baseline-anchor) search band.
+
+    With snapoff_idx None (no snap-off found) the lower bound is None and the
+    anchor bound is computed as for any index.
+    """
     n = len(piezo)
-    if n == 0 or snapoff_idx < 0 or snapoff_idx >= n:
+    if n == 0 or (snapoff_idx is not None and (snapoff_idx < 0 or snapoff_idx >= n)):
         return 0, n
     total_range = abs(float(piezo[-1]) - float(piezo[0]))
     frac_anchor = min(anchor_nm / total_range, 1.0) if total_range > 0 else 0.15
     n_anchor = max(10, int(round(frac_anchor * n)))
     mask_anchor_idx = n - n_anchor
+    if snapoff_idx is None:
+        return None, mask_anchor_idx
     frac_post = min(post_snapoff_mask_nm / total_range, 1.0) if total_range > 0 else 0.0
     n_post = max(0, int(round(frac_post * n)))
     mask_postsnap_idx = min(n, snapoff_idx + n_post)
@@ -154,7 +160,7 @@ def rupture_search_bounds(
 def find_rupture(
     d1:                    np.ndarray,
     piezo:                 np.ndarray,
-    snapoff_idx:           int,
+    snapoff_idx:           int | None,
     anchor_nm:             float,
     post_snapoff_mask_nm:  float,
     threshold_nm_per_nm:   float,
@@ -171,11 +177,12 @@ def find_rupture(
       - the baseline characterization region (last anchor_nm of piezo travel), and
       - the first post_snapoff_mask_nm of piezo travel past snapoff_idx.
 
-    Returns rupture_idx = -1 if no crossing is found.  Callers can still
-    draw the mask extents even on a miss.
+    Returns rupture_idx = -1 if no crossing is found, or if snapoff_idx is None
+    or out of range.  Callers can still draw the mask extents even on a miss.
     """
     n = len(d1)
-    if n == 0 or n != len(piezo) or snapoff_idx < 0 or snapoff_idx >= n:
+    if (n == 0 or n != len(piezo) or snapoff_idx is None
+            or snapoff_idx < 0 or snapoff_idx >= n):
         return RuptureSearchResult(-1, float('nan'), n, 0)
 
     mask_postsnap_idx, mask_anchor_idx = rupture_search_bounds(
