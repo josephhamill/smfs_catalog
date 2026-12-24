@@ -13,7 +13,7 @@ test_window_sizing.py and test_windows_open.py.
 """
 import contextlib
 
-from PyQt6.QtWidgets import QApplication, QLabel, QMainWindow
+from PyQt6.QtWidgets import QApplication, QLabel, QLayout, QMainWindow
 
 from smfs_catalog import style
 from smfs_catalog.widgets import FlowLayout
@@ -134,6 +134,27 @@ def wrapped_labels(window):
     """Every visible word-wrapped QLabel in the window."""
     return [lbl for lbl in window.findChildren(QLabel)
             if lbl.wordWrap() and lbl.isVisible()]
+
+
+def row_containing(window, widget):
+    """The layout of the window that holds `widget` directly (a FlowLayout or a
+    box layout), or None."""
+    for layout in window.findChildren(QLayout):
+        if layout.indexOf(widget) >= 0:
+            return layout
+    return None
+
+
+def widgets_after(layout, widget):
+    """The widgets that follow `widget` in `layout`, in order."""
+    items = [layout.itemAt(i) for i in range(layout.count())]
+    index = next(i for i, item in enumerate(items) if item.widget() is widget)
+    return [item.widget() for item in items[index + 1:] if item.widget() is not None]
+
+
+def x_in(window, widget):
+    """The x position of `widget`'s left edge in `window`."""
+    return widget.mapTo(window, widget.rect().topLeft()).x()
 
 
 def squeezed(window):

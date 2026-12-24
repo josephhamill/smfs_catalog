@@ -252,7 +252,9 @@ values you type.**
   whole in every window that shows it; stepping through the curves must not
   move the viewers' buttons; the WLC manual row's controls must stay put when
   its status text changes; and the reserved width of a file-name label must
-  hold the widest name in pixels.
+  hold the widest name in pixels; the Class line plot and Variable windows
+  must also fit at 2.25 times as wide, draw nothing over or clipped, and keep
+  their buttons at the same x when a file name or a readout changes.
 - **E2** `test_rawcurve_window.py`: the curve viewer could show the wrong
   curve, hide its errors, or draw held curves as empty plots.
 - **E3** `test_class_lineplot_window.py`: the non-events window could show the
