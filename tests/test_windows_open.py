@@ -376,12 +376,14 @@ TEXT_SCALES = [
 # Known: with text as wide as Windows draws it, these two are not too wide, but
 # their word-wrapped labels need more height than a laptop screen has.
 TALL_WHEN_WRAPPED = {
-    "RemoveFilesDialog": "needs 937 px of height at its minimum width of 633 px "
-                         "once its word-wrapped labels wrap, more than a laptop "
-                         "screen; its labels are clipped when it opens",
-    "RepointDataDialog": "needs 1001 px of height at its minimum width of 336 px "
-                         "once its word-wrapped labels wrap, more than a laptop "
-                         "screen; its labels are clipped when it opens",
+    "RemoveFilesDialog": "needs about 937 px of height at its minimum width of "
+                         "633 px once its word-wrapped labels wrap, more than a "
+                         "laptop screen; its labels are clipped when it opens "
+                         "(measured on one machine; varies with its fonts)",
+    "RepointDataDialog": "needs about 1001 px of height at its minimum width of "
+                         "336 px once its word-wrapped labels wrap, more than a "
+                         "laptop screen; its labels are clipped when it opens "
+                         "(measured on one machine; varies with its fonts)",
 }
 
 
@@ -393,11 +395,11 @@ def test_the_window_fits_a_laptop_screen_with_its_rows_and_labels_wrapped(
     label as one line.  This is the height the window needs at its minimum
     width with them wrapped."""
     if name in TALL_WHEN_WRAPPED:
-        wide_text = scale != 1 or sys.platform == "win32"
-        if wide_text:
-            # Windows draws text about, not exactly, as wide as 2.25 times.
+        if scale != 1 or sys.platform == "win32":
+            # Not strict: the size depends on the machine's fonts, and Windows
+            # draws text about, not exactly, as wide as 2.25 times.
             request.applymarker(pytest.mark.xfail(
-                strict=sys.platform != "win32", reason=TALL_WHEN_WRAPPED[name]))
+                strict=False, reason=TALL_WHEN_WRAPPED[name]))
     with laptop_screen.text_scaled(scale):
         width = laptop_screen.minimum_size(_build(name, analysed, catalog))[0]
         height = laptop_screen.wrapped_height(_build(name, analysed, catalog))
@@ -635,13 +637,16 @@ def test_a_widget_kept_at_its_minimum_height_is_freed_without_a_garbage_collecto
 # Known: with text as wide as Windows draws it, these windows cannot be made
 # narrower or shorter than a laptop screen, from rows this test does not look at.
 TOO_WIDE_WITH_WIDE_TEXT = {
-    "ROIWindow": "cannot be made shorter than 1037 px with text as wide as Windows "
-                 "draws it: its stacked strips and plots are taller than a "
-                 "laptop screen",
-    "ClassLinePlotWindow": "cannot be made narrower than 1623 px with text as "
-                           "wide as Windows draws it",
-    "VariableStatsWindow": "cannot be made narrower than 1965 px with text as "
-                           "wide as Windows draws it",
+    "ROIWindow": "cannot be made shorter than about 1037 px with text as wide "
+                 "as Windows draws it: its stacked strips and plots are taller "
+                 "than a laptop screen (measured on one machine; varies with "
+                 "its fonts)",
+    "ClassLinePlotWindow": "cannot be made narrower than about 1623 px with text "
+                           "as wide as Windows draws it (measured on one machine; "
+                           "varies with its fonts)",
+    "VariableStatsWindow": "cannot be made narrower than about 1965 px with text "
+                           "as wide as Windows draws it (measured on one machine; "
+                           "varies with its fonts)",
 }
 
 
@@ -656,9 +661,10 @@ def test_the_windows_with_a_session_header_fit_a_laptop_screen(
     no larger than the screen; its rows and labels are held whole at the size
     it is made."""
     if name in TOO_WIDE_WITH_WIDE_TEXT and (scale != 1 or sys.platform == "win32"):
-        # Windows draws text about, not exactly, as wide as 2.25 times.
+        # Not strict: the size depends on the machine's fonts, and Windows
+        # draws text about, not exactly, as wide as 2.25 times.
         request.applymarker(pytest.mark.xfail(
-            strict=sys.platform != "win32", reason=TOO_WIDE_WITH_WIDE_TEXT[name]))
+            strict=False, reason=TOO_WIDE_WITH_WIDE_TEXT[name]))
     with laptop_screen.text_scaled(scale):
         width, height = laptop_screen.minimum_size(
             _header_windows(analysed, catalog)[name]())

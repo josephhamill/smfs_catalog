@@ -165,14 +165,15 @@ SCALES = [(1, "")] + ([] if sys.platform == "win32" else [
     (WINDOWS_TEXT_SCALE, f" with text {WINDOWS_TEXT_SCALE} times as wide")])
 
 # Known: with text as wide as Windows draws it, the ROI window's stacked strips
-# and plots cannot be made shorter than a laptop screen is high.  Windows draws
-# text about, not exactly, as wide as 2.25 times, so there it may pass.
+# and plots cannot be made shorter than a laptop screen is high.  Not strict:
+# the height depends on the machine's fonts, and Windows draws text about, not
+# exactly, as wide as 2.25 times.
 KNOWN_TALL = {
     "ROIWindow": dict(
-        known_failure="cannot be made shorter than 983 px with text as wide as "
-                      "Windows draws it: its stacked strips and plots are taller "
-                      "than a laptop screen",
-        strict=sys.platform != "win32"),
+        known_failure="cannot be made shorter than about 983 px with text as "
+                      "wide as Windows draws it: its stacked strips and plots "
+                      "are taller than a laptop screen (measured on one machine; "
+                      "varies with its fonts)"),
 }
 
 for name, build in CASES:
