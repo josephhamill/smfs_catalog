@@ -609,3 +609,26 @@ def test_the_session_header_is_kept_whole_in_every_window_that_shows_it(
         report.append(f"at {smallest[0]}x{smallest[1]}, the smallest size it reports: "
                       + "; ".join(at_minimum))
     assert not report, f"{name}, text {scale} times as wide: " + " | ".join(report)
+
+
+def test_a_widget_kept_at_its_minimum_height_is_freed_without_a_garbage_collector_pass():
+    """keep_minimum_height must not leave a reference cycle: a closed window is
+    to be freed when the last reference to it goes, not when the collector next
+    runs."""
+    import gc
+    import weakref
+    from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
+    from smfs_catalog.widgets import keep_minimum_height
+    gc.collect()
+    gc.disable()
+    try:
+        widget = QWidget()
+        QVBoxLayout(widget).addWidget(QLabel("text"))
+        keep_minimum_height(widget)
+        alive = weakref.ref(widget)
+        widget.deleteLater()
+        del widget
+        QApplication.processEvents()
+        assert alive() is None, "the widget is still alive after its last reference went"
+    finally:
+        gc.enable()

@@ -68,13 +68,30 @@ def text_scaled(factor):
 
 
 def minimum_size(window):
-    """Show the window, let it lay itself out, close it, and return the
-    smallest size it can be made: (width, height) in px."""
+    """Show the window, shrink it as far as it allows, close it, and return the
+    smallest size it can really be made: (width, height) in px.
+
+    minimumSizeHint alone is not that size: for a top-level QWidget or QDialog
+    it leaves out a minimum height set on the window, and for a QMainWindow it
+    gives the height at the width the window has.  So the window is resized to
+    the width it reports, again until the size stops changing (the height a
+    window needs depends on its width), and the size is what it then holds and
+    reports."""
     window.show()
     QApplication.processEvents()
-    hint = window.minimumSizeHint()
-    window.close()
-    return hint.width(), hint.height()
+    try:
+        for _ in range(5):
+            before = (window.width(), window.height())
+            hint = window.minimumSizeHint()
+            window.resize(hint.width(), 1)
+            QApplication.processEvents()
+            if (window.width(), window.height()) == before:
+                break
+        hint = window.minimumSizeHint()
+        size = window.minimumSize().expandedTo(hint).expandedTo(window.size())
+        return size.width(), size.height()
+    finally:
+        window.close()
 
 
 def wrapped_height(window):
