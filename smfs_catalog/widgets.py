@@ -13,7 +13,11 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QPoint, QRect, QSignalBlocker, QSize, Qt, pyqtSignal
+from pathlib import Path
+
+from PyQt6.QtCore import (
+    QEvent, QObject, QPoint, QRect, QSignalBlocker, QSize, Qt, pyqtSignal,
+)
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QToolButton, QFrame, QSizePolicy,
     QLabel, QPushButton, QCheckBox, QComboBox, QLayout,
@@ -36,6 +40,10 @@ class FlowLayout(QLayout):
     height-for-width, so a narrow window gets a taller strip instead of a
     horizontal scrollbar or an unreachable edge.  Keep a label and the control
     it names together in one `LabeledControl` so a wrap never separates them.
+
+    Qt ignores height-for-width in the minimum size of a top-level window, so a
+    window holding a FlowLayout (or a word-wrapped label) must also call
+    keep_minimum_height on the widget that holds it, and does.
 
     Standard Qt "Flow Layout" example, ported to PyQt6.
     """
@@ -119,6 +127,59 @@ class FlowLayout(QLayout):
             row_height = max(row_height, hint.height())
 
         return y + row_height - rect.y() + m.bottom()
+
+
+class _MinimumHeightKeeper(QObject):
+    """Sets a widget's minimum height to what its layout needs at its width."""
+
+    def __init__(self, widget: QWidget) -> None:
+        super().__init__(widget)
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:      # noqa: N802
+        if event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+            self.update(obj)
+        return False
+
+    def update(self, widget: QWidget) -> None:
+        layout = widget.layout()
+        if layout is None:
+            return
+        height = layout.minimumHeightForWidth(widget.width())
+        if height < 0:
+            height = layout.minimumSize().height()
+        if height != widget.minimumHeight():
+            widget.setMinimumHeight(height)
+
+
+def keep_minimum_height(widget: QWidget) -> None:
+    """Keep `widget`'s minimum HEIGHT equal to what its layout needs at the
+    widget's current width, counting every wrapped FlowLayout row and
+    word-wrapped label at its wrapped height.  Updated when the widget is
+    resized or its layout changes, so Qt grows the window when it must.  Only
+    the height is set: the layout keeps managing the minimum width.
+    """
+    _MinimumHeightKeeper(widget).update(widget)
+
+
+def reserve_width(label: QLabel, texts) -> None:
+    """Give `label` the width of the widest of `texts` in its own font (the
+    widest in px, plus the label's own padding), so what follows it in a row
+    stays put when its text changes.  The label keeps its text."""
+    widest = max(texts, key=label.fontMetrics().horizontalAdvance, default="")
+    shown = label.text()
+    label.setMinimumWidth(0)
+    label.setText(widest)
+    label.setMinimumWidth(label.sizeHint().width())
+    label.setText(shown)
+
+
+def reserve_label_widths(counter: QLabel, fname_label: QLabel, paths) -> None:
+    """Reserve the width of the curve counter ("n / n") and of the file-name
+    label (the widest file name over `paths`) of a navigator."""
+    n = len(paths)
+    reserve_width(counter, [f"{n} / {n}"])
+    reserve_width(fname_label, [Path(p).name for p in paths])
 
 
 class LabeledControl(QWidget):

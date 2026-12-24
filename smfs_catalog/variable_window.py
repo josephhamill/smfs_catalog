@@ -49,7 +49,7 @@ from . import regression as _reg
 from .export_utils import slug as _slug
 from . import style
 from . import clustering as _clustering
-from .widgets import ClusterColourBar
+from .widgets import ClusterColourBar, keep_minimum_height
 from .qt_utils import _DateAxis, _make_session_header, set_si_label, fit_on_screen, signals_blocked
 from . import variables as _vars
 from .roi_pipeline import SEG_SUMMARY_KEYS, read_segment_select
@@ -183,6 +183,7 @@ class VariableStatsWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
+        keep_minimum_height(central)
         root = QVBoxLayout(central)
         root.setSpacing(4)
         root.setContentsMargins(8, 6, 8, 6)

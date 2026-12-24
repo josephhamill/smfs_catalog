@@ -25,7 +25,7 @@ from contextlib import contextmanager
 import datetime
 import pyqtgraph as pg
 
-from . import crashlog
+from . import crashlog, style
 from .style import (
     _COLOR_MUTED,
     FONT_CAPTION_PT,
@@ -223,8 +223,9 @@ def _make_session_header(session_info: dict | None) -> "QLabel | None":
     ]
     lbl = QLabel("  ·  ".join(parts))
     font = lbl.font()
-    font.setPointSize(_SMALL_FONT_PT)
+    font.setPointSize(style.FONT_CAPTION_PT)
     lbl.setFont(font)
+    lbl.setWordWrap(True)
     lbl.setStyleSheet(f"color: {_COLOR_MUTED};")
     return lbl
 

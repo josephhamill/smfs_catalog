@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
 from . import db as _db
 from . import scanner as _scanner
 from . import style
+from .widgets import keep_minimum_height
 from .file_filter import FileFilter
 from .qt_utils import CancelableProgress, fit_on_screen
 
@@ -85,6 +86,7 @@ class AddDataDialog(QDialog):
         self._db_path = db_path
 
         self._build_ui()
+        keep_minimum_height(self)
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)

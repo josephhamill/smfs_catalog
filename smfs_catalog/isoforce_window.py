@@ -47,7 +47,10 @@ from PyQt6.QtWidgets import (
 
 from . import sample_marks
 from . import style
-from .widgets import FlowLayout, LabeledControl, SampleMarksToggle
+from .widgets import (
+    FlowLayout, LabeledControl, SampleMarksToggle, keep_minimum_height,
+    reserve_label_widths,
+)
 from .navigation import build_go_to_row
 from . import db as _db
 from . import export_utils as _export
@@ -117,6 +120,7 @@ class IsoforceWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
+        keep_minimum_height(central)
         root = QVBoxLayout(central)
         root.setSpacing(4)
         root.setContentsMargins(8, 6, 8, 6)
@@ -167,6 +171,7 @@ class IsoforceWindow(QMainWindow):
             self._btn_auto_fwd))
         nav.addWidget(LabeledControl(
             "", lbl_slow, self._speed_slider, lbl_fast, self._speed_label))
+        reserve_label_widths(self._counter, self._fname_label, event_paths)
         nav.addWidget(self._counter)
         nav.addWidget(self._fname_label)
 
@@ -226,6 +231,7 @@ class IsoforceWindow(QMainWindow):
         during live analysis (a curve gains/loses a usable adjacent pair)."""
         current_path = self._event_paths[self._index] if self._event_paths else None
         self._event_paths = event_paths
+        reserve_label_widths(self._counter, self._fname_label, event_paths)
         if current_path in event_paths:
             self._index = event_paths.index(current_path)
         else:

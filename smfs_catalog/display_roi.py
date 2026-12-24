@@ -81,7 +81,7 @@ from .roi_pipeline import (
 from . import sample_marks
 from . import style
 from .qt_utils import _make_session_header, set_si_label, fit_on_screen, report_handled, signals_blocked
-from .widgets import FlowLayout, LabeledControl, SampleMarksToggle
+from .widgets import FlowLayout, LabeledControl, SampleMarksToggle, keep_minimum_height
 from .navigator_bar import WorkerNavBar
 from .curve_analysis import CacheContext
 from .provenance import cache_version
@@ -198,6 +198,7 @@ class ROIWindow(QWidget):
 
         # ── Layout ────────────────────────────────────────────────────────────
         root = QVBoxLayout(self)
+        keep_minimum_height(self)
         root.setContentsMargins(6, 6, 6, 6)
         root.setSpacing(4)
 

@@ -36,7 +36,7 @@ from .fft_window import FftWindow
 from .navigator_bar import NavigatorBar
 from . import sample_marks
 from . import style
-from .widgets import SampleMarksToggle
+from .widgets import SampleMarksToggle, keep_minimum_height
 from .qt_utils import (
     fit_on_screen,
     report_handled,
@@ -152,6 +152,7 @@ class RawCurveWindow(QWidget):
         fit_on_screen(self, 1100, 640)
         # ── Root layout ───────────────────────────────────────────────────────
         root = QVBoxLayout(self)
+        keep_minimum_height(self)
         root.setSpacing(4)
         root.setContentsMargins(6, 6, 6, 6)
 

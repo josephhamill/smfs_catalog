@@ -51,7 +51,10 @@ from .roi_events import LOADING_SLOPE_NOTE
 from .rupture_algorithms import RUPTURE_ALGORITHM_BY_IDX, fit_deflection
 from . import sample_marks
 from . import style
-from .widgets import FlowLayout, LabeledControl, SampleMarksToggle
+from .widgets import (
+    FlowLayout, LabeledControl, SampleMarksToggle, keep_minimum_height,
+    reserve_label_widths, reserve_width,
+)
 from .navigation import build_go_to_row
 from .qt_utils import _make_session_header, set_si_label, fit_on_screen, report_handled, signals_blocked
 from . import quantities as _quant
@@ -71,6 +74,15 @@ _PEN_ZERO  = style.hair_pen()
 _W_RAW     = 1.2
 # Selection span over the raw retract.
 _ROI_BRUSH = pg.mkBrush(*style._COLOR_ROI_FILL_RGBA)
+
+
+def _manual_status_text(primary_idx, secondary_idx, needs_review: bool) -> str:
+    """The manual row's status line: the chosen segments and, if the stored
+    choice no longer matches the curve, a note to review it."""
+    primary = f"seg {primary_idx}" if primary_idx is not None else "none"
+    secondary = f"seg {secondary_idx}" if secondary_idx is not None else "none"
+    review = "   (stored choice needs review)" if needs_review else ""
+    return f"Primary: {primary}   Secondary: {secondary}{review}"
 
 
 class WlcViewWindow(QMainWindow):
@@ -109,6 +121,7 @@ class WlcViewWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
+        keep_minimum_height(central)
         root = QVBoxLayout(central)
         root.setSpacing(4)
         root.setContentsMargins(8, 6, 8, 6)
@@ -167,6 +180,7 @@ class WlcViewWindow(QMainWindow):
             self._btn_auto_fwd))
         nav.addWidget(LabeledControl(
             "", lbl_slow, self._speed_slider, lbl_fast, self._speed_label))
+        reserve_label_widths(self._counter, self._fname_label, event_paths)
         nav.addWidget(self._counter)
         nav.addWidget(self._fname_label)
         go_row, self._go_btns = build_go_to_row(
@@ -214,6 +228,10 @@ class WlcViewWindow(QMainWindow):
             self._select_secondary_btn))
 
         self._manual_status_label = QLabel("")
+        # The widest status line (two-digit segments, needs review) is reserved,
+        # so the controls after it stay put when the text changes.
+        reserve_width(self._manual_status_label,
+                      [_manual_status_text(88, 88, True)])
         manual_row.addWidget(self._manual_status_label)
 
         # Which fit the upper panel shows.  A swap rather than an overlay: the
@@ -342,6 +360,7 @@ class WlcViewWindow(QMainWindow):
         """Called by EventSummaryWindow when a new event arrives during analysis."""
         current_path = self._event_paths[self._index] if self._event_paths else None
         self._event_paths = event_paths
+        reserve_label_widths(self._counter, self._fname_label, event_paths)
         if current_path in event_paths:
             self._index = event_paths.index(current_path)
         else:
@@ -645,15 +664,12 @@ class WlcViewWindow(QMainWindow):
                 event_geometry_identity(events))
             primary_idx = override_state.primary_idx
             secondary_idx = override_state.secondary_idx
-            review = "   (stored choice needs review)" if override_state.status == "needs_review" else ""
+            needs_review = override_state.status == "needs_review"
         else:
             primary_idx = secondary_idx = None
-            review = ""
+            needs_review = False
         self._manual_status_label.setText(
-            f"Primary: {'seg ' + str(primary_idx) if primary_idx is not None else 'none'}   "
-            f"Secondary: {'seg ' + str(secondary_idx) if secondary_idx is not None else 'none'}"
-            f"{review}"
-        )
+            _manual_status_text(primary_idx, secondary_idx, needs_review))
 
         k = curve.spring_constant
         # Match fit_segments exactly: points, markers, and residuals all use

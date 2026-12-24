@@ -45,7 +45,7 @@ from PyQt6.QtWidgets import (
 
 from . import sample_marks
 from . import style
-from .widgets import SampleMarksToggle
+from .widgets import SampleMarksToggle, keep_minimum_height
 from . import db as _db
 from . import export_utils as _export
 from .export_utils import slug as _slug
@@ -115,6 +115,7 @@ class ClassLinePlotWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
+        keep_minimum_height(central)
         root = QVBoxLayout(central)
         root.setSpacing(4)
         root.setContentsMargins(8, 6, 8, 6)

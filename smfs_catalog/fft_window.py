@@ -22,7 +22,7 @@ from scipy.signal import sosfiltfilt, tf2sos
 
 from . import sample_marks
 from . import style
-from .widgets import SampleMarksToggle
+from .widgets import SampleMarksToggle, keep_minimum_height
 from . import quantities as _quant
 from .qt_utils import (
     fit_on_screen,
@@ -71,6 +71,7 @@ class FftWindow(QWidget):
         self.setWindowFlag(Qt.WindowType.Window)
         fit_on_screen(self, 1000, 820)
         root = QVBoxLayout(self)
+        keep_minimum_height(self)
         root.setSpacing(2)
         root.setContentsMargins(6, 6, 6, 6)
 

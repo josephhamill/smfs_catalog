@@ -61,6 +61,7 @@ from .event_processor import HistGrid
 from .plot_context import AxisLabels, ExportContext
 from .curve_loader import LoadError, load_force_curve
 from . import style
+from .widgets import keep_minimum_height
 from .qt_utils import (
     CancelableProgress, FixedDomainPlot, _make_session_header, set_plot_title,
     set_si_label, fit_on_screen,
@@ -299,6 +300,7 @@ class _TwoDHWindowBase(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
+        keep_minimum_height(central)
         root = QVBoxLayout(central)
         root.setSpacing(4)
         root.setContentsMargins(8, 6, 8, 6)
