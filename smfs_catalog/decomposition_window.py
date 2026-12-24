@@ -481,8 +481,8 @@ class DecompositionWindow(QWidget):
         self._plt_high.addItem(self._div_high)
         self._plt_var.addItem(self._div_var)
 
-        # ── Turnaround trim markers — variance plot only ───────────────────────
-        # Black vertical lines showing the _TRIM_PTS exclusion zone on each side
+        # ── Turnaround trim — lines on the variance plot, band on the low plot ─
+        # Grey vertical lines showing the trim exclusion zone on each side
         # of the approach/retract boundary.  The search for the variance threshold
         # crossing never looks inside this region.
         _trim_pen = style.hair_pen(style.INK_MUTED, style=Qt.PenStyle.SolidLine)
@@ -496,6 +496,16 @@ class DecompositionWindow(QWidget):
         )
         self._plt_var.addItem(self._trim_left)
         self._plt_var.addItem(self._trim_right)
+        # Grey band over the samples the contact and snap-off searches skip.
+        # The lines are the drag target, so the band does not move; ignoreBounds
+        # as for the invOLS region.
+        self._trim_region = pg.LinearRegionItem(
+            values=(0, 1), movable=False,
+            brush=style.band_brush(style.INK, style.A_FILL),
+            pen=style.hair_pen(style.INK_MUTED, style=Qt.PenStyle.SolidLine))
+        self._trim_region.setZValue(-10)            # behind the traces
+        self._trim_region.setVisible(False)
+        self._plt_low.addItem(self._trim_region, ignoreBounds=True)
 
         # ── Contact markers — low plot only ───────────────────────────────────
         # Vertical dashed lines matching the colours used in RawCurveWindow.
@@ -1117,6 +1127,11 @@ class DecompositionWindow(QWidget):
 
         self._trim_left.setValue(n_appr - _trim_pts)
         self._trim_right.setValue(n_appr + _trim_pts)
+        # The searches skip approach samples n_appr - trim .. n_appr - 1 and
+        # retract samples 0 .. trim - 1, so the band's edges lie half a sample
+        # outside them, centred on the divider.
+        self._trim_region.setRegion((boundary - _trim_pts, boundary + _trim_pts))
+        self._trim_region.setVisible(True)
 
         # ── Landmarks + invOLS — via the ONE owning routine ────────────────────
         # Call curve_analysis.analyse_curve, the same owning routine used by
@@ -1288,5 +1303,6 @@ class DecompositionWindow(QWidget):
             self._low_contact, self._low_snapoff,
             self._thresh_appr, self._thresh_retr,
             self._anchor_line, self._invols_region, self._baseline_region,
+            self._trim_region,
         ):
             line.setVisible(False)

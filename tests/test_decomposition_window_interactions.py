@@ -382,3 +382,37 @@ def test_baseline_region_runs_from_the_anchor_line_to_the_retract_end(tmp_path):
         assert not band.isVisible()
     finally:
         win.close()
+
+
+def test_trim_region_covers_the_samples_the_searches_skip(tmp_path):
+    """The trim band covers approach samples n - trim .. n - 1 and retract
+    samples 0 .. trim - 1 (plotted at n .. n + trim - 1), follows the Trim box,
+    and goes when the curve does."""
+    from PyQt6.QtWidgets import QApplication
+    _app = QApplication.instance() or QApplication([])  # named, so it outlives the window
+    from curve_factory import make_curve
+
+    db_path = str(tmp_path / "catalog.sqlite")
+    dw._db.initialise(db_path)
+    win = dw.DecompositionWindow(db_path)
+    try:
+        curve = make_curve("one_rupture")
+        win.update_curve(curve)
+        n = win._n_appr
+        band = win._trim_region
+
+        def covered():
+            left, right = band.getRegion()
+            return [i for i in range(n - 1000, n + 1000) if left < i < right]
+
+        assert band.isVisible()
+        trim = win._trim_spinbox.value()
+        assert covered() == list(range(n - trim, n + trim))
+
+        win._trim_spinbox.setValue(37)
+        assert covered() == list(range(n - 37, n + 37))
+
+        win._on_nav_curve_cleared()
+        assert not band.isVisible()
+    finally:
+        win.close()
