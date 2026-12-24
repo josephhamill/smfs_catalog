@@ -481,8 +481,8 @@ class DecompositionWindow(QWidget):
         self._plt_high.addItem(self._div_high)
         self._plt_var.addItem(self._div_var)
 
-        # ── Turnaround trim markers — variance plot only ───────────────────────
-        # Black vertical lines showing the _TRIM_PTS exclusion zone on each side
+        # ── Turnaround trim — lines on the variance plot, band on the low plot ─
+        # Grey vertical lines showing the trim exclusion zone on each side
         # of the approach/retract boundary.  The search for the variance threshold
         # crossing never looks inside this region.
         _trim_pen = style.hair_pen(style.INK_MUTED, style=Qt.PenStyle.SolidLine)
@@ -496,6 +496,16 @@ class DecompositionWindow(QWidget):
         )
         self._plt_var.addItem(self._trim_left)
         self._plt_var.addItem(self._trim_right)
+        # Grey band over the samples the contact and snap-off searches skip.
+        # The lines are the drag target, so the band does not move; ignoreBounds
+        # as for the invOLS region.
+        self._trim_region = pg.LinearRegionItem(
+            values=(0, 1), movable=False,
+            brush=style.band_brush(style.INK, style.A_FILL),
+            pen=style.hair_pen(style.INK_MUTED, style=Qt.PenStyle.SolidLine))
+        self._trim_region.setZValue(-10)            # behind the traces
+        self._trim_region.setVisible(False)
+        self._plt_low.addItem(self._trim_region, ignoreBounds=True)
 
         # ── Contact markers — low plot only ───────────────────────────────────
         # Vertical dashed lines matching the colours used in RawCurveWindow.
@@ -523,22 +533,33 @@ class DecompositionWindow(QWidget):
             label='baseline', labelOpts={'position': 0.10, 'color': 'b'},
         )
         self._anchor_line.sigPositionChangeFinished.connect(self._on_anchor_line_moved)
+        self._anchor_line.sigPositionChanged.connect(self._on_anchor_line_dragged)
         self._anchor_line.setVisible(False)
         self._plt_low.addItem(self._anchor_line)
+        # Grey band from the anchor line to the end of the retract.  The line
+        # is the drag target, so the band itself does not move; ignoreBounds as
+        # for the invOLS region below.
+        self._baseline_region = pg.LinearRegionItem(
+            values=(0, 1), movable=False,
+            brush=style.band_brush(style.INK, style.A_FILL),
+            pen=style.hair_pen(style.INK_MUTED, style=Qt.PenStyle.SolidLine))
+        self._baseline_region.setZValue(-10)        # behind the traces
+        self._baseline_region.setVisible(False)
+        self._plt_low.addItem(self._baseline_region, ignoreBounds=True)
 
         # ── invOLS fit overlay — low plot, approach side ─────────────────────
         # Bold black line segment drawn through the fitted window.
         self._invols_fit_line = self._plt_low.plot(
             [], [], pen=style.model_pen(style.INK, alpha=255)
         )
-        # Shaded band over the samples the invOLS fit uses; dragging it or an
+        # Pink band over the samples the invOLS fit uses; dragging it or an
         # edge sets the offset and window boxes.  ignoreBounds because pyqtgraph
         # counts a region in the x auto-range, and a long window would widen
         # the axis.
         self._invols_region = pg.LinearRegionItem(
             values=(0, 1), movable=True,
-            brush=style.band_brush(style.INK, style.A_FILL),
-            pen=style.hair_pen(style.INK_MUTED, style=Qt.PenStyle.SolidLine))
+            brush=style.band_brush(style.BAND_INVOLS, style.A_FILL_HUE),
+            pen=style.hair_pen(style.BAND_INVOLS, style=Qt.PenStyle.SolidLine))
         self._invols_region.setZValue(-10)          # behind the traces
         self._invols_region.setVisible(False)
         self._invols_region.sigRegionChangeFinished.connect(self._on_invols_region_moved)
@@ -894,6 +915,11 @@ class DecompositionWindow(QWidget):
             self.update_curve(self._current_curve)
         self.analysis_params_changed.emit()
 
+    def _on_anchor_line_dragged(self) -> None:
+        """While the anchor line moves, the baseline band's inner edge follows it."""
+        _, end = self._baseline_region.getRegion()
+        self._baseline_region.setRegion((self._anchor_line.value(), end))
+
     def _on_anchor_line_moved(self) -> None:
         """Drag finished — derive baseline width from the line and update the control."""
         if self._current_curve is None or self._n_appr == 0:
@@ -1101,6 +1127,11 @@ class DecompositionWindow(QWidget):
 
         self._trim_left.setValue(n_appr - _trim_pts)
         self._trim_right.setValue(n_appr + _trim_pts)
+        # The searches skip approach samples n_appr - trim .. n_appr - 1 and
+        # retract samples 0 .. trim - 1, so the band's edges lie half a sample
+        # outside them, centred on the divider.
+        self._trim_region.setRegion((boundary - _trim_pts, boundary + _trim_pts))
+        self._trim_region.setVisible(True)
 
         # ── Landmarks + invOLS — via the ONE owning routine ────────────────────
         # Call curve_analysis.analyse_curve, the same owning routine used by
@@ -1157,6 +1188,8 @@ class DecompositionWindow(QWidget):
         anchor_pos  = n_appr + (n_retr - n_anchor)
         self._anchor_line.setValue(anchor_pos)
         self._anchor_line.setVisible(True)
+        self._baseline_region.setRegion((anchor_pos, n_appr + n_retr - 1))
+        self._baseline_region.setVisible(True)
 
         # ── invOLS fit — approach, deep-contact band ──────────────────────────
         # slope comes from `result` (fresh compute or cache hit, either way).
@@ -1269,6 +1302,7 @@ class DecompositionWindow(QWidget):
         for line in (
             self._low_contact, self._low_snapoff,
             self._thresh_appr, self._thresh_retr,
-            self._anchor_line, self._invols_region,
+            self._anchor_line, self._invols_region, self._baseline_region,
+            self._trim_region,
         ):
             line.setVisible(False)

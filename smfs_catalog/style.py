@@ -129,6 +129,7 @@ LM_ONSET     = "#eda100"     # ROI onset               (amber)
 LM_RUPTURE   = "#008300"     # terminal/outer rupture  (green)
 LM_RUPTURE_I = "#e87ba4"     # inner sub-event rupture (magenta)
 LM_THRESHOLD = INK_STRONG    # draggable threshold line
+BAND_INVOLS  = LM_RUPTURE_I  # invOLS fit window band   (pink)
 
 # Signal traces in the piezo panels.  Two derived signals share a panel, so they
 # take identity hues rather than the neutral of rule 1.  None may be red: these
@@ -164,6 +165,8 @@ W_HAIR   = 1.0     # zero lines, dividers
 A_MODEL  = 180     # fits: see the data through them
 A_GUIDE  = 200
 A_FILL   = 40      # ROI spans / masked bands
+A_FILL_HUE = 90    # a coloured band: a light hue needs more alpha than grey
+                   # to read as strongly on white
 
 DOT_SIZE  = 5
 DOT_ALPHA = 110    # … with more transparency, so density reads as tone
