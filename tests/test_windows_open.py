@@ -663,11 +663,13 @@ def test_the_windows_with_a_session_header_fit_a_laptop_screen(
         request.applymarker(pytest.mark.xfail(
             strict=False, reason=TOO_WIDE_WITH_WIDE_TEXT[name]))
     with laptop_screen.text_scaled(scale):
-        width, height = laptop_screen.minimum_size(
-            _header_windows(analysed, catalog)[name]())
+        window = _header_windows(analysed, catalog)[name]()
+        width, height = laptop_screen.minimum_size(window)
+        widest = laptop_screen.widest_parts(window)
     print(f"{name}: {width} x {height} px")
     assert width <= laptop_screen.MAX_WIDTH, (
-        f"{name} cannot be made narrower than {width} px (text {scale} times as wide)")
+        f"{name} cannot be made narrower than {width} px (text {scale} times as "
+        f"wide); its widest parts: {widest}")
     assert height <= laptop_screen.MAX_HEIGHT, (
         f"{name} cannot be made shorter than {height} px (text {scale} times as wide)")
 
