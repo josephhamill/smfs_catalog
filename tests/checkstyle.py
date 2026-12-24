@@ -40,11 +40,18 @@ class CheckRunner:
 
     def __init__(self) -> None:
         self.results: list[tuple[str, bool, str]] = []
+        self.known_failures: dict[str, tuple[str, bool]] = {}
 
-    def __call__(self, label: str, cond, detail: str = "") -> None:
+    def __call__(self, label: str, cond, detail: str = "", *,
+                 known_failure: str | None = None, strict: bool = True) -> None:
+        """`known_failure` is the reason a check is expected to fail: its case
+        is then an expected failure, which fails the run if it passes when
+        `strict`."""
         ok = bool(cond)
         print(("PASS  " if ok else "FAIL  ") + label)
         self.results.append((label, ok, detail))
+        if known_failure is not None:
+            self.known_failures[label] = (known_failure, strict)
 
     @property
     def failures(self) -> list[str]:
@@ -61,7 +68,10 @@ def pytest_cases(runner: CheckRunner):
     so every check must already have run.
     """
     params = [
-        pytest.param(ok, detail, id=label)
+        pytest.param(ok, detail, id=label, marks=[pytest.mark.xfail(
+            reason=runner.known_failures[label][0],
+            strict=runner.known_failures[label][1])]
+            if label in runner.known_failures else [])
         for label, ok, detail in runner.results
     ]
 

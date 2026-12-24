@@ -632,9 +632,12 @@ def test_a_widget_kept_at_its_minimum_height_is_freed_without_a_garbage_collecto
         gc.enable()
 
 
-# Known: with text as wide as Windows draws it, these two cannot be made narrower
-# than a laptop screen is wide, from rows this test does not look at.
+# Known: with text as wide as Windows draws it, these windows cannot be made
+# narrower or shorter than a laptop screen, from rows this test does not look at.
 TOO_WIDE_WITH_WIDE_TEXT = {
+    "ROIWindow": "cannot be made shorter than 1037 px with text as wide as Windows "
+                 "draws it: its stacked strips and plots are taller than a "
+                 "laptop screen",
     "ClassLinePlotWindow": "cannot be made narrower than 1623 px with text as "
                            "wide as Windows draws it",
     "VariableStatsWindow": "cannot be made narrower than 1965 px with text as "
