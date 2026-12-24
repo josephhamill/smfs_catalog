@@ -37,7 +37,7 @@ from . import variables as _vars
 from . import style
 from .bandwidth_warning import FILTER_BANDWIDTH_CONSEQUENCE
 from .scope import new_scope, scope_to_query
-from .widgets import CollapsibleSection, FlowLayout, LabeledControl
+from .widgets import CollapsibleSection, FlowLayout, LabeledControl, keep_minimum_height
 from .analysis_worker import AnalysisWorker
 from .navigator_bar import NavigatorBar
 from .roi_pipeline import (
@@ -450,6 +450,7 @@ class DashboardWindow(QMainWindow):
     def _build_ui(self) -> None:
         central = QWidget()
         self.setCentralWidget(central)
+        keep_minimum_height(central)
         outer = QVBoxLayout(central)
         outer.setContentsMargins(12, 12, 12, 12)
         outer.setSpacing(8)

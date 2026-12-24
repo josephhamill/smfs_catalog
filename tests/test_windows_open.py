@@ -13,7 +13,9 @@ WLC fit viewer, the isoforce viewer, and the Add data, Remove files, Repoint,
 Define metadata and Date picker dialogs.  A window that raises when it opens,
 or opens empty, fails here; so does one that, showing that data, cannot be
 made small enough for a laptop screen (laptop_screen.py, the screen
-test_window_sizing.py holds the other windows to).  The FFT window is left
+test_window_sizing.py holds the other windows to).  That check runs at the text
+size drawn here, and on Linux again with all text 2.25 times as wide, as
+Windows draws it.  The FFT window is left
 out on purpose: the owner calls it vestigial.
 
 The catalog is made once for the whole file, by the app's own code.  Six files
@@ -34,12 +36,12 @@ import pytest
 import pyqtgraph as pg
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QDialogButtonBox, QLabel, QLineEdit, QListWidget,
-    QRadioButton, QTableWidget,
+    QPushButton, QRadioButton, QTableWidget,
 )
 
 import curve_factory as cf
 import laptop_screen
-from smfs_catalog import curve_analysis, db, quantities, roi_pipeline, variables
+from smfs_catalog import curve_analysis, db, qt_utils, quantities, roi_pipeline, style, variables
 
 # one file per variant, in this order, and its measured date: three files on each date
 VARIANT_ORDER = ["one_rupture", "two_rupture", "noisy_two_rupture",
@@ -292,20 +294,21 @@ def test_date_picker_dialog_lists_each_measured_date_with_its_file_count(analyse
         dlg.close()
 
 
-# On Windows without a screen these three measure wider than the laptop screen
-# (2206, 1578 and 1450 px; 1200, 1229 and 716 px on Linux), because text there
-# measures about twice as wide.  They are expected to fail on Windows until they
-# are measured on a real Windows screen and narrowed where they do not fit.
-_TOO_WIDE_ON_WINDOWS = pytest.mark.xfail(
-    sys.platform == "win32", strict=False,
-    reason="wider than 1440 px on Windows without a screen; not yet checked on a real one")
+WINDOWS = ["ForceSpectrumWindow", "CategoricalStatsWindow", "WlcViewWindow",
+           "IsoforceWindow", "AddDataDialog", "RemoveFilesDialog",
+           "RepointDataDialog", "BulkMetadataDialog", "DatePickerDialog"]
 
-WINDOWS = ["ForceSpectrumWindow", "CategoricalStatsWindow",
-           pytest.param("WlcViewWindow", marks=_TOO_WIDE_ON_WINDOWS),
-           pytest.param("IsoforceWindow", marks=_TOO_WIDE_ON_WINDOWS),
-           pytest.param("AddDataDialog", marks=_TOO_WIDE_ON_WINDOWS),
-           "RemoveFilesDialog", "RepointDataDialog", "BulkMetadataDialog",
-           "DatePickerDialog"]
+
+# What the app passes the two viewers as `session_info`, with invented values as
+# long as the longest real ones: a directory of 67 characters with spaces, an
+# experimentalist of 12, an analyte of 20, a technique of 10.
+SESSION_INFO = {
+    "experimentalist": "Experiment A",
+    "directory": "/data/afm/Experimentalist A/250826 SAMPLE-AB-01 Drop 6/5001-6000 PR",
+    "analyte": "Analyte sample AB-01",
+    "technique": "Technique1",
+    "n_curves": 1000,
+}
 
 
 def _build(name, analysed, empty_catalog):
@@ -326,10 +329,11 @@ def _build(name, analysed, empty_catalog):
         "CategoricalStatsWindow": lambda: CategoricalStatsWindow(
             "event", "Event", [(r["path"], r["event"]) for r in db.list_queue(db_path)],
             db_path, session_info=None),
-        "WlcViewWindow": lambda: WlcViewWindow(event_paths, 0, db_path),
+        "WlcViewWindow": lambda: WlcViewWindow(
+            event_paths, 0, db_path, session_info=SESSION_INFO),
         "IsoforceWindow": lambda: IsoforceWindow(
             [p for p in event_paths if variant_of[p] == "rising_two_rupture"], 0, db_path,
-            population="hit"),
+            population="hit", session_info=SESSION_INFO),
         "AddDataDialog": lambda: AddDataDialog(empty_catalog),
         "RemoveFilesDialog": lambda: RemoveFilesDialog(paths, db_path),
         "RepointDataDialog": lambda: RepointDataDialog(db_path),
@@ -339,13 +343,333 @@ def _build(name, analysed, empty_catalog):
     return builders[name]()
 
 
+@pytest.mark.parametrize("scale", [
+    pytest.param(1, id="text-as-drawn-here"),
+    pytest.param(laptop_screen.WINDOWS_TEXT_SCALE, id="text-as-wide-as-on-windows",
+                 marks=pytest.mark.skipif(
+                     sys.platform == "win32",
+                     reason="on Windows the plain run already measures text that wide"))])
 @pytest.mark.parametrize("name", WINDOWS)
-def test_the_window_fits_a_laptop_screen(name, analysed, curve_files, catalog):
-    width, height = laptop_screen.minimum_size(_build(name, analysed, catalog))
+def test_the_window_fits_a_laptop_screen(name, scale, analysed, curve_files, catalog):
+    with laptop_screen.text_scaled(scale):
+        width, height = laptop_screen.minimum_size(_build(name, analysed, catalog))
+    print(f"{name}: {width} x {height} px")
+    measured = (f" (measured with text {scale} times as wide, as Windows draws it)"
+                if scale != 1 else "")
     assert width <= laptop_screen.MAX_WIDTH, (
         f"{name} cannot be made narrower than {width} px, so it opens with its "
-        f"right-hand edge off a {laptop_screen.MAX_WIDTH} px screen.")
+        f"right-hand edge off a {laptop_screen.MAX_WIDTH} px screen{measured}.")
     assert height <= laptop_screen.MAX_HEIGHT, (
         f"{name} cannot be made shorter than {height} px, so its title bar lands "
         f"above the top of a {laptop_screen.MAX_HEIGHT} px screen and the window "
-        f"cannot be dragged back.")
+        f"cannot be dragged back{measured}.")
+
+
+TEXT_SCALES = [
+    pytest.param(1, id="text-as-drawn-here"),
+    pytest.param(laptop_screen.WINDOWS_TEXT_SCALE, id="text-as-wide-as-on-windows",
+                 marks=pytest.mark.skipif(
+                     sys.platform == "win32",
+                     reason="on Windows the plain run already measures text that wide"))]
+
+
+# Known: with text as wide as Windows draws it, these two are not too wide, but
+# their word-wrapped labels need more height than a laptop screen has.
+TALL_WHEN_WRAPPED = {
+    "RemoveFilesDialog": "needs about 937 px of height at its minimum width of "
+                         "633 px once its word-wrapped labels wrap, more than a "
+                         "laptop screen; its labels are clipped when it opens "
+                         "(measured on one machine; varies with its fonts)",
+    "RepointDataDialog": "needs about 1001 px of height at its minimum width of "
+                         "336 px once its word-wrapped labels wrap, more than a "
+                         "laptop screen; its labels are clipped when it opens "
+                         "(measured on one machine; varies with its fonts)",
+}
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+@pytest.mark.parametrize("name", WINDOWS)
+def test_the_window_fits_a_laptop_screen_with_its_rows_and_labels_wrapped(
+        name, scale, analysed, curve_files, catalog, request):
+    """The height of minimumSizeHint counts each wrapping row and word-wrapped
+    label as one line.  This is the height the window needs at its minimum
+    width with them wrapped."""
+    if name in TALL_WHEN_WRAPPED:
+        if scale != 1 or sys.platform == "win32":
+            # Not strict: the size depends on the machine's fonts, and Windows
+            # draws text about, not exactly, as wide as 2.25 times.
+            request.applymarker(pytest.mark.xfail(
+                strict=False, reason=TALL_WHEN_WRAPPED[name]))
+    with laptop_screen.text_scaled(scale):
+        width = laptop_screen.minimum_size(_build(name, analysed, catalog))[0]
+        height = laptop_screen.wrapped_height(_build(name, analysed, catalog))
+    print(f"{name}: {height} px needed at {width} px wide")
+    assert height <= laptop_screen.MAX_HEIGHT, (
+        f"{name} needs {height} px of height at its minimum width of {width} px, "
+        f"with its rows and labels wrapped, so its title bar lands above the top of "
+        f"a {laptop_screen.MAX_HEIGHT} px screen (text {scale} times as wide).")
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+@pytest.mark.parametrize("name", ["WlcViewWindow", "IsoforceWindow", "AddDataDialog"])
+def test_nothing_is_drawn_over_or_clipped_at_the_opening_or_the_smallest_size(
+        name, scale, analysed, curve_files, catalog):
+    with laptop_screen.text_scaled(scale):
+        opened, smallest, when_opened, at_minimum = (
+            laptop_screen.squeezed_when_opened_and_at_minimum(
+                _build(name, analysed, catalog)))
+    report = []
+    if when_opened:
+        report.append(f"at {opened[0]}x{opened[1]}, the size it opens at: "
+                      + "; ".join(when_opened))
+    if at_minimum:
+        report.append(f"at {smallest[0]}x{smallest[1]}, the smallest size it reports: "
+                      + "; ".join(at_minimum))
+    assert not report, f"{name}, text {scale} times as wide: " + " | ".join(report)
+
+
+@pytest.mark.parametrize("scale", [1, laptop_screen.WINDOWS_TEXT_SCALE])
+def test_the_session_header_is_drawn_at_the_caption_size_as_it_is_when_made(scale):
+    """text_scaled scales style.FONT_CAPTION_PT; a header that took its size
+    from a copy made at import would stay small beside text that has grown."""
+    with laptop_screen.text_scaled(scale):
+        header = qt_utils._make_session_header(SESSION_INFO)
+        assert header.font().pointSize() == style.FONT_CAPTION_PT
+        assert style.FONT_CAPTION_PT == round(8 * scale)
+
+
+@pytest.mark.parametrize("name", ["WlcViewWindow", "IsoforceWindow"])
+def test_stepping_through_the_curves_does_not_move_the_buttons(
+        name, analysed, curve_files, catalog):
+    """The Go to buttons and Export follow two labels whose width changes with
+    each curve (its number and its file name); they stay where they are, at the
+    widest screen a window must fit."""
+    _, _, variant_of, event_paths = analysed
+    names = [os.path.basename(p) for p in event_paths]
+    assert len({len(n) for n in names}) > 1, "the curves' file names are all as long"
+    from smfs_catalog.isoforce_window import IsoforceWindow
+    from smfs_catalog.wlc_view_window import WlcViewWindow
+    db_path = analysed[0]
+    if name == "WlcViewWindow":
+        win = WlcViewWindow(event_paths, 0, db_path, session_info=SESSION_INFO)
+    else:
+        win = IsoforceWindow(event_paths, 0, db_path, population="hit",
+                             session_info=SESSION_INFO)
+    win = _shown(win)
+    # Wide enough for the whole row to sit on one line, as it does on the screens
+    # the windows ask to open on (1300 and 1100 px wide); the test screen is smaller.
+    win.resize(laptop_screen.MAX_WIDTH, 700)
+    QApplication.processEvents()
+    try:
+        go_buttons = win._go_btns[0].parentWidget().findChildren(QPushButton)
+        buttons = go_buttons + [win._export_btn]
+        nav = next(f for f in laptop_screen.flow_layouts(win)
+                   if any(f.itemAt(i).widget() is win._counter for i in range(f.count())))
+
+        def state():
+            QApplication.processEvents()
+            return ([b.mapTo(win, b.rect().topLeft()).x() for b in buttons],
+                    nav.geometry().height(), win._fname_label.text())
+
+        x0, height0, _ = state()
+        seen = []
+        for _ in range(len(event_paths) - 1):
+            win._next_btn.click()
+            x, height, fname = state()
+            seen.append((fname, x, height))
+        assert len({f for f, _, _ in seen} | {win._fname_label.text()}) > 1
+        for fname, x, height in seen:
+            assert x == x0, (f"with {fname} on screen the buttons "
+                             f"{[b.text() for b in buttons]} are at x = {x}, "
+                             f"not at {x0} as with the first curve")
+            assert height == height0, (f"with {fname} on screen the navigation row "
+                                       f"is {height} px high, not {height0} px")
+    finally:
+        win.close()
+
+
+def test_reserved_label_widths_hold_every_name_among_names_of_equal_length():
+    """The reserve must come from the widest name in px, not the one with most
+    characters: two names of the same length can differ a lot in width."""
+    from PyQt6.QtWidgets import QLabel
+    from smfs_catalog.widgets import reserve_label_widths
+    paths = ["/d/a/Line0001.ibw", "/d/b/Mwmw0001.ibw", "/d/c/iiii0001.ibw"]
+    assert len({len(os.path.basename(p)) for p in paths}) == 1
+    counter, fname = QLabel(), QLabel()
+    reserve_label_widths(counter, fname, paths)
+    for path in paths:
+        name = os.path.basename(path)
+        fname.setText(name)
+        assert fname.sizeHint().width() <= fname.minimumWidth(), (
+            f"{name} needs {fname.sizeHint().width()} px but {fname.minimumWidth()} "
+            f"px are reserved for the file name")
+    for k in range(1, len(paths) + 1):
+        counter.setText(f"{k} / {len(paths)}")
+        assert counter.sizeHint().width() <= counter.minimumWidth()
+
+
+# What the WLC viewer's manual row shows beside its controls: its shortest and
+# its longest form, as _load_and_fit writes them.
+MANUAL_STATUS_SHORTEST = "Primary: none   Secondary: none"
+MANUAL_STATUS_LONGEST = ("Primary: seg 12   Secondary: seg 12   "
+                         "(stored choice needs review)")
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+def test_the_manual_row_controls_stay_put_when_its_status_text_changes(
+        scale, analysed, curve_files):
+    """The status label is set on the label directly, not by stepping to curves
+    with and without a stored segment choice: the fixture curves have none."""
+    from smfs_catalog.wlc_view_window import WlcViewWindow
+    with laptop_screen.text_scaled(scale):
+        win = _shown(WlcViewWindow(analysed[3], 0, analysed[0], session_info=SESSION_INFO))
+        win.resize(laptop_screen.MAX_WIDTH, 700)
+        QApplication.processEvents()
+        try:
+            row = next(f for f in laptop_screen.flow_layouts(win)
+                       if any(f.itemAt(i).widget() is win._manual_status_label
+                              for i in range(f.count())))
+            combos = [win._view_combo, win._chain_combo]
+
+            def state(text):
+                win._manual_status_label.setText(text)
+                QApplication.processEvents()
+                return ([c.mapTo(win, c.rect().topLeft()).x() for c in combos],
+                        row.geometry().height())
+
+            short_x, short_height = state(MANUAL_STATUS_SHORTEST)
+            long_x, long_height = state(MANUAL_STATUS_LONGEST)
+        finally:
+            win.close()
+    assert long_x == short_x, (
+        f"the View and Chain model boxes are at x = {short_x} with the shortest "
+        f"status text and at x = {long_x} with the longest")
+    assert long_height == short_height, (
+        f"the manual row is {short_height} px high with the shortest status text "
+        f"and {long_height} px with the longest")
+
+
+def _header_windows(analysed, catalog):
+    """{name: builder} of the windows that draw the session header and that
+    the suite can build, each given SESSION_INFO."""
+    from smfs_catalog.categorical_window import CategoricalStatsWindow
+    from smfs_catalog.class_lineplot_window import ClassLinePlotWindow
+    from smfs_catalog.decomposition_window import DecompositionWindow
+    from smfs_catalog.display_roi import ROIWindow
+    from smfs_catalog.event_summary_window import EventSummaryWindow
+    from smfs_catalog.fft_window import FftWindow
+    from smfs_catalog.normalized_2dh_window import Normalized2DHWindow
+    from smfs_catalog.rawcurve_window import RawCurveWindow
+    from smfs_catalog.variable_window import VariableStatsWindow
+    import fakeworker
+    db_path, _, _, event_paths = analysed
+    return {
+        "CategoricalStatsWindow": lambda: CategoricalStatsWindow(
+            "event", "Event", [(r["path"], r["event"]) for r in db.list_queue(db_path)],
+            db_path, session_info=SESSION_INFO),
+        "ClassLinePlotWindow": lambda: ClassLinePlotWindow(
+            "non_event", db_path, session_info=SESSION_INFO),
+        "DecompositionWindow": lambda: DecompositionWindow(
+            db_path, session_info=SESSION_INFO),
+        "ROIWindow": lambda: ROIWindow(db_path, session_info=SESSION_INFO),
+        "EventSummaryWindow": lambda: EventSummaryWindow(
+            [], db_path, session_info=SESSION_INFO),
+        "FftWindow": lambda: FftWindow(session_info=SESSION_INFO),
+        "Normalized2DHWindow": lambda: Normalized2DHWindow(
+            [], db_path, SESSION_INFO),
+        "RawCurveWindow": lambda: RawCurveWindow(
+            fakeworker.FakeWorker(), db_path=db_path, session_info=SESSION_INFO),
+        "VariableStatsWindow": lambda: VariableStatsWindow(
+            "seg_force_pN", event_paths, db_path, session_info=SESSION_INFO),
+    }
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+@pytest.mark.parametrize("name", [
+    "CategoricalStatsWindow", "ClassLinePlotWindow", "DecompositionWindow",
+    "ROIWindow", "EventSummaryWindow", "FftWindow", "Normalized2DHWindow",
+    "RawCurveWindow", "VariableStatsWindow", "WlcViewWindow", "IsoforceWindow"])
+def test_the_session_header_is_kept_whole_in_every_window_that_shows_it(
+        name, scale, analysed, curve_files, catalog):
+    with laptop_screen.text_scaled(scale):
+        if name in ("WlcViewWindow", "IsoforceWindow"):
+            window = _build(name, analysed, catalog)
+        else:
+            window = _header_windows(analysed, catalog)[name]()
+        opened, smallest, when_opened, at_minimum = (
+            laptop_screen.squeezed_when_opened_and_at_minimum(window))
+    # Only the header is judged here: what else a window squeezes is the business
+    # of its own tests.
+    header = f"the label {SESSION_INFO['experimentalist']!r}"[:-1]
+    when_opened = [p for p in when_opened if header in p]
+    at_minimum = [p for p in at_minimum if header in p]
+    report = []
+    if when_opened:
+        report.append(f"at {opened[0]}x{opened[1]}, the size it opens at: "
+                      + "; ".join(when_opened))
+    if at_minimum:
+        report.append(f"at {smallest[0]}x{smallest[1]}, the smallest size it reports: "
+                      + "; ".join(at_minimum))
+    assert not report, f"{name}, text {scale} times as wide: " + " | ".join(report)
+
+
+def test_a_widget_kept_at_its_minimum_height_is_freed_without_a_garbage_collector_pass():
+    """keep_minimum_height must not leave a reference cycle: the window is freed
+    when Python drops its last reference to it, not when the collector next
+    runs.  No deleteLater: Qt would then free it whatever Python still holds."""
+    import gc
+    import weakref
+    from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
+    from smfs_catalog.widgets import keep_minimum_height
+    gc.collect()
+    gc.disable()
+    try:
+        widget = QWidget()
+        QVBoxLayout(widget).addWidget(QLabel("text"))
+        keep_minimum_height(widget)
+        alive = weakref.ref(widget)
+        del widget
+        assert alive() is None, "the widget is still alive after its last reference went"
+    finally:
+        gc.enable()
+
+
+# Known: with text as wide as Windows draws it, these windows cannot be made
+# narrower or shorter than a laptop screen, from rows this test does not look at.
+TOO_WIDE_WITH_WIDE_TEXT = {
+    "ROIWindow": "cannot be made shorter than about 1037 px with text as wide "
+                 "as Windows draws it: its stacked strips and plots are taller "
+                 "than a laptop screen (measured on one machine; varies with "
+                 "its fonts)",
+    "ClassLinePlotWindow": "cannot be made narrower than about 1623 px with text "
+                           "as wide as Windows draws it (measured on one machine; "
+                           "varies with its fonts)",
+    "VariableStatsWindow": "cannot be made narrower than about 1965 px with text "
+                           "as wide as Windows draws it (measured on one machine; "
+                           "varies with its fonts)",
+}
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+@pytest.mark.parametrize("name", [
+    "CategoricalStatsWindow", "ClassLinePlotWindow", "DecompositionWindow",
+    "ROIWindow", "EventSummaryWindow", "FftWindow", "Normalized2DHWindow",
+    "RawCurveWindow", "VariableStatsWindow"])
+def test_the_windows_with_a_session_header_fit_a_laptop_screen(
+        name, scale, analysed, curve_files, catalog, request):
+    """Each window that shows the session header, with the header, can be made
+    no larger than the screen; its rows and labels are held whole at the size
+    it is made."""
+    if name in TOO_WIDE_WITH_WIDE_TEXT and (scale != 1 or sys.platform == "win32"):
+        # Not strict: the size depends on the machine's fonts, and Windows
+        # draws text about, not exactly, as wide as 2.25 times.
+        request.applymarker(pytest.mark.xfail(
+            strict=False, reason=TOO_WIDE_WITH_WIDE_TEXT[name]))
+    with laptop_screen.text_scaled(scale):
+        width, height = laptop_screen.minimum_size(
+            _header_windows(analysed, catalog)[name]())
+    print(f"{name}: {width} x {height} px")
+    assert width <= laptop_screen.MAX_WIDTH, (
+        f"{name} cannot be made narrower than {width} px (text {scale} times as wide)")
+    assert height <= laptop_screen.MAX_HEIGHT, (
+        f"{name} cannot be made shorter than {height} px (text {scale} times as wide)")

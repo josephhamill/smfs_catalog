@@ -22,12 +22,13 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QDialogButtonBox, QFileDialog, QMessageBox,
-    QCheckBox, QApplication,
+    QCheckBox, QApplication, QStyle,
 )
 
 from . import db as _db
 from . import scanner as _scanner
 from . import style
+from .widgets import keep_minimum_height
 from .file_filter import FileFilter
 from .qt_utils import CancelableProgress, fit_on_screen
 
@@ -85,6 +86,7 @@ class AddDataDialog(QDialog):
         self._db_path = db_path
 
         self._build_ui()
+        keep_minimum_height(self)
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
@@ -122,11 +124,21 @@ class AddDataDialog(QDialog):
         # Parent mode scans each session subfolder in turn and reads the
         # experimentalist from the layout
         # /<this folder>/<experimentalist>/<session>/…/*.ibw.
-        self._parent_chk = QCheckBox(
-            "This is a parent of many session folders — auto-detect experimentalist "
-            "from subfolder names and register each session"
-        )
+        self._parent_chk = QCheckBox("This is a parent of many session folders")
         outer.addWidget(self._parent_chk)
+
+        # The explanation wraps, so a long line cannot set the dialog's width;
+        # it is indented to start under the checkbox's text.
+        st = self.style()
+        indent = (st.pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth)
+                  + st.pixelMetric(QStyle.PixelMetric.PM_CheckBoxLabelSpacing))
+        parent_note = QLabel(
+            "Auto-detect experimentalist from subfolder names and register "
+            "each session"
+        )
+        parent_note.setWordWrap(True)
+        parent_note.setContentsMargins(indent, 0, 0, 0)
+        outer.addWidget(parent_note)
 
         outer.addStretch(1)
 

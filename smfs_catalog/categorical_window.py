@@ -40,6 +40,7 @@ from . import db as _db
 from . import export_utils as _export
 from .export_utils import slug as _slug
 from . import style
+from .widgets import keep_minimum_height
 from .qt_utils import _DateAxis, _make_session_header, fit_on_screen, signals_blocked
 from .variable_window import (
     _date_to_ts, _ts_to_date, _LIST_QSS, _PEN_NONE, _PEN_SEL,
@@ -104,6 +105,7 @@ class CategoricalStatsWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
+        keep_minimum_height(central)
         root = QVBoxLayout(central)
         root.setSpacing(4)
         root.setContentsMargins(8, 6, 8, 6)

@@ -90,7 +90,7 @@ from . import clustering as _clustering
 from . import regression as _reg
 from . import variables as _vars
 from .roi_events import LOADING_SLOPE_NOTE
-from .widgets import ClusterColourBar, FlowLayout, LabeledControl, VariableCombo
+from .widgets import ClusterColourBar, FlowLayout, LabeledControl, VariableCombo, keep_minimum_height
 from .qt_utils import _DateAxis, _make_session_header, set_si_label, fit_on_screen, report_handled, signals_blocked
 from .quantities import format_value as _q   # ONE formatter: unit and
 # meaningful digits come from quantities.py, so the same measurement
@@ -267,6 +267,7 @@ class EventSummaryWindow(QMainWindow):
 
         central = QWidget()
         self.setCentralWidget(central)
+        keep_minimum_height(central)
         root = QVBoxLayout(central)
         root.setSpacing(4)
         root.setContentsMargins(8, 6, 8, 6)

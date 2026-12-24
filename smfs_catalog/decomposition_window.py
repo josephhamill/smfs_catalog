@@ -28,7 +28,7 @@ from . import quantities as _quant
 from .quantities import format_value as _q   # ONE formatter: unit and
 # meaningful digits come from quantities.py, so the same measurement
 # cannot print as 166, 166.2 and 166.20 in three different windows.
-from .widgets import FlowLayout, LabeledControl, SampleMarksToggle
+from .widgets import FlowLayout, LabeledControl, SampleMarksToggle, keep_minimum_height
 from .navigator_bar import WorkerNavBar
 from .provenance import cache_version
 from . import sample_marks
@@ -194,6 +194,7 @@ class DecompositionWindow(QWidget):
         fit_on_screen(self, 900, 700)
 
         root = QVBoxLayout(self)
+        keep_minimum_height(self)
         root.setSpacing(2)
         root.setContentsMargins(6, 6, 6, 6)
 
