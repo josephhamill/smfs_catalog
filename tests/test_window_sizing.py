@@ -17,7 +17,8 @@ What is checked:
     screen with another font size or scaling;
 (c) the dashboard, decomposition, ROI, Explore Events (empty, and with long
     readouts) and Hit criteria windows can be made no wider than 1440 px and
-    no taller than 900 px, so they fit a laptop screen with a taskbar.  The
+    no taller than 900 px, so they fit a laptop screen with a taskbar, also
+    with all text 2.25 times as wide, as Windows draws it (measured on Linux).  The
     windows of test_windows_open.py are measured there, on a catalog of
     analysed curves, against the same screen (laptop_screen.py).
 
@@ -35,7 +36,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tmpdirs                                              # noqa: E402
 
 import checkstyle
-from laptop_screen import MAX_HEIGHT, MAX_WIDTH, minimum_size
+from laptop_screen import (                                # noqa: E402
+    MAX_HEIGHT, MAX_WIDTH, WINDOWS_TEXT_SCALE, minimum_size, text_scaled,
+)
 
 check = checkstyle.CheckRunner()
 
@@ -156,27 +159,35 @@ CASES = [
          ("seg_n_segments", "ROI Segments")], [], _DB)),
 ]
 
+# Text as wide as Windows draws it (laptop_screen.WINDOWS_TEXT_SCALE) is measured
+# too, on Linux: on Windows the plain run already draws it.
+SCALES = [(1, "")] + ([] if sys.platform == "win32" else [
+    (WINDOWS_TEXT_SCALE, f" with text {WINDOWS_TEXT_SCALE} times as wide")])
+
 for name, build in CASES:
-    try:
-        width, height = minimum_size(build())
-    except Exception as exc:                       # pragma: no cover
-        check(f"{name} can be constructed headlessly", False, repr(exc))
-        continue
-    check(
-        f"{name} minimum width fits a laptop ({width} px)",
-        width <= MAX_WIDTH,
-        f"{name} cannot be made narrower than {width} px, so it opens with "
-        f"its right-hand edge off a {MAX_WIDTH} px screen. Look for a control "
-        f"strip built as one QHBoxLayout — widgets.FlowLayout wraps instead.",
-    )
-    check(
-        f"{name} minimum height fits a laptop ({height} px)",
-        height <= MAX_HEIGHT,
-        f"{name} cannot be made shorter than {height} px, so its title bar "
-        f"lands above the top of a {MAX_HEIGHT}-ish work area and the window "
-        f"cannot be dragged back. A vertical QSplitter's minimum is the SUM "
-        f"of its children's — give each section an explicit minimum height.",
-    )
+    for scale, how in SCALES:
+        try:
+            with text_scaled(scale):
+                width, height = minimum_size(build())
+        except Exception as exc:                       # pragma: no cover
+            check(f"{name} can be constructed headlessly{how}", False, repr(exc))
+            continue
+        print(f"{name}{how}: {width} x {height} px")
+        check(
+            f"{name} minimum width fits a laptop ({width} px){how}",
+            width <= MAX_WIDTH,
+            f"{name} cannot be made narrower than {width} px, so it opens with "
+            f"its right-hand edge off a {MAX_WIDTH} px screen. Look for a control "
+            f"strip built as one QHBoxLayout — widgets.FlowLayout wraps instead.",
+        )
+        check(
+            f"{name} minimum height fits a laptop ({height} px){how}",
+            height <= MAX_HEIGHT,
+            f"{name} cannot be made shorter than {height} px, so its title bar "
+            f"lands above the top of a {MAX_HEIGHT}-ish work area and the window "
+            f"cannot be dragged back. A vertical QSplitter's minimum is the SUM "
+            f"of its children's — give each section an explicit minimum height.",
+        )
 
 
 test_check = checkstyle.pytest_cases(check)
