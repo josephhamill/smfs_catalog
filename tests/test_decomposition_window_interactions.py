@@ -354,3 +354,31 @@ def test_invols_region_in_the_window_follows_and_sets_the_parameters(tmp_path, m
         assert emitted == []
     finally:
         win.close()
+
+
+def test_baseline_region_runs_from_the_anchor_line_to_the_retract_end(tmp_path):
+    """The baseline band spans the anchor region, follows the anchor line
+    while it is dragged, and goes when the curve does."""
+    from PyQt6.QtWidgets import QApplication
+    _app = QApplication.instance() or QApplication([])  # named, so it outlives the window
+    from curve_factory import make_curve
+
+    db_path = str(tmp_path / "catalog.sqlite")
+    dw._db.initialise(db_path)
+    win = dw.DecompositionWindow(db_path)
+    try:
+        curve = make_curve("one_rupture")
+        win.update_curve(curve)
+        end = win._n_appr + len(curve.piezo_retr) - 1
+        band = win._baseline_region
+        assert band.isVisible()
+        assert band.getRegion() == (win._anchor_line.value(), end)
+
+        # Mid-drag the line moves; the band's inner edge follows it.
+        win._anchor_line.setValue(end - 300)
+        assert band.getRegion() == (end - 300, end)
+
+        win._on_nav_curve_cleared()
+        assert not band.isVisible()
+    finally:
+        win.close()
