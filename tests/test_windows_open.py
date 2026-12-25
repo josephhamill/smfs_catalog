@@ -411,13 +411,16 @@ def test_the_window_fits_a_laptop_screen_with_its_rows_and_labels_wrapped(
 
 
 @pytest.mark.parametrize("scale", TEXT_SCALES)
-@pytest.mark.parametrize("name", ["WlcViewWindow", "IsoforceWindow", "AddDataDialog"])
+@pytest.mark.parametrize("name", ["WlcViewWindow", "IsoforceWindow", "AddDataDialog",
+                                  "ClassLinePlotWindow", "VariableStatsWindow"])
 def test_nothing_is_drawn_over_or_clipped_at_the_opening_or_the_smallest_size(
         name, scale, analysed, curve_files, catalog):
     with laptop_screen.text_scaled(scale):
+        window = (_header_windows(analysed, catalog)[name]()
+                  if name in ("ClassLinePlotWindow", "VariableStatsWindow")
+                  else _build(name, analysed, catalog))
         opened, smallest, when_opened, at_minimum = (
-            laptop_screen.squeezed_when_opened_and_at_minimum(
-                _build(name, analysed, catalog)))
+            laptop_screen.squeezed_when_opened_and_at_minimum(window))
     report = []
     if when_opened:
         report.append(f"at {opened[0]}x{opened[1]}, the size it opens at: "
@@ -634,19 +637,13 @@ def test_a_widget_kept_at_its_minimum_height_is_freed_without_a_garbage_collecto
         gc.enable()
 
 
-# Known: with text as wide as Windows draws it, these windows cannot be made
-# narrower or shorter than a laptop screen, from rows this test does not look at.
+# Known: with text as wide as Windows draws it, this window cannot be made
+# shorter than a laptop screen, from rows this test does not look at.
 TOO_WIDE_WITH_WIDE_TEXT = {
     "ROIWindow": "cannot be made shorter than about 1037 px with text as wide "
                  "as Windows draws it: its stacked strips and plots are taller "
                  "than a laptop screen (measured on one machine; varies with "
                  "its fonts)",
-    "ClassLinePlotWindow": "cannot be made narrower than about 1623 px with text "
-                           "as wide as Windows draws it (measured on one machine; "
-                           "varies with its fonts)",
-    "VariableStatsWindow": "cannot be made narrower than about 1965 px with text "
-                           "as wide as Windows draws it (measured on one machine; "
-                           "varies with its fonts)",
 }
 
 
@@ -666,10 +663,104 @@ def test_the_windows_with_a_session_header_fit_a_laptop_screen(
         request.applymarker(pytest.mark.xfail(
             strict=False, reason=TOO_WIDE_WITH_WIDE_TEXT[name]))
     with laptop_screen.text_scaled(scale):
-        width, height = laptop_screen.minimum_size(
-            _header_windows(analysed, catalog)[name]())
+        window = _header_windows(analysed, catalog)[name]()
+        width, height = laptop_screen.minimum_size(window)
+        widest = laptop_screen.widest_parts(window)
     print(f"{name}: {width} x {height} px")
     assert width <= laptop_screen.MAX_WIDTH, (
-        f"{name} cannot be made narrower than {width} px (text {scale} times as wide)")
+        f"{name} cannot be made narrower than {width} px (text {scale} times as "
+        f"wide); its widest parts: {widest}")
     assert height <= laptop_screen.MAX_HEIGHT, (
         f"{name} cannot be made shorter than {height} px (text {scale} times as wide)")
+
+
+NON_EVENT_FILES = ["one_rupture.ibw", "two_rupture.ibw", "noisy_two_rupture.ibw",
+                   "two_outer_events.ibw", "rising_two_rupture.ibw"]
+
+
+def test_stepping_through_the_class_lineplot_curves_does_not_move_the_buttons(
+        analysed, monkeypatch):
+    """The Go to buttons and Export list follow two labels whose width changes
+    with each curve (its number and its file name); they stay where they are,
+    at the widest screen a window must fit.  The window lists the queue's
+    non-events, so the queue is given five, as the Non-events window reads it."""
+    from types import SimpleNamespace
+    import numpy as np
+    from smfs_catalog import class_lineplot_window as clw
+    assert len({len(n) for n in NON_EVENT_FILES}) > 1, "the file names are all as long"
+    rows = [{"path": f"/data/session/{n}", "filename": n, "event": "non_event",
+             "status": "done"} for n in NON_EVENT_FILES]
+    monkeypatch.setattr(clw._db, "list_queue", lambda _db: rows)
+    monkeypatch.setattr(clw, "load_force_curve", lambda _p: SimpleNamespace(
+        piezo_retr=np.array([1.0, 2.0]), defl_retr=np.array([3.0, 4.0])))
+    win = _shown(clw.ClassLinePlotWindow(
+        "non_event", analysed[0], session_info=SESSION_INFO))
+    win.resize(laptop_screen.MAX_WIDTH, 700)
+    QApplication.processEvents()
+    try:
+        buttons = list(win._go_btns) + [win._export_btn]
+        nav = laptop_screen.row_containing(win, win._counter)
+
+        def state():
+            QApplication.processEvents()
+            return ([laptop_screen.x_in(win, b) for b in buttons],
+                    nav.geometry().height(), win._fname_label.text())
+
+        x0, height0, _ = state()
+        seen = []
+        for _ in range(len(rows) - 1):
+            win._next_btn.click()
+            seen.append(state())
+        for fname, (x, height) in ((f, (x, h)) for x, h, f in seen):
+            assert x == x0, (f"with {fname} on screen the buttons "
+                             f"{[b.text() for b in buttons]} are at x = {x}, "
+                             f"not at {x0} as with the first curve")
+            assert height == height0, (f"with {fname} on screen the navigation row "
+                                       f"is {height} px high, not {height0} px")
+    finally:
+        win.close()
+
+
+# The longest text the Variable window's two labels hold: the applied bounds at
+# six decimals with units, and the drift readout with its verdict and rho.
+APPLIED_LONGEST = "applied: -1234.567890 nm ≤ x ≤ 1234.567890 nm"
+DRIFT_LONGEST = ("drift -1234.5678 nm/h  [-1234.5678, 1234.5678] 95% CI  "
+                 "(consistent with no drift)   —   Spearman ρ -0.12 (n=10000)")
+
+
+def test_the_variable_windows_buttons_stay_put_when_its_labels_change(
+        analysed, curve_files):
+    """The labels are set on the label directly with the shortest and the
+    longest text the window writes there: the window writes them from its
+    thresholds and its drift fit, which the fixture's five curves would give
+    only short readouts."""
+    from smfs_catalog.variable_window import VariableStatsWindow
+    db_path, _, _, event_paths = analysed
+    win = _shown(VariableStatsWindow(
+        "seg_force_pN", event_paths, db_path, session_info=SESSION_INFO))
+    win.resize(laptop_screen.MAX_WIDTH, 700)
+    QApplication.processEvents()
+    try:
+        rows = {"applied bounds": (win._applied_lbl, APPLIED_LONGEST,
+                                   [win._apply_btn, win._fit_btn, win._export_btn]),
+                "drift fit": (win._drift_lbl, DRIFT_LONGEST, [])}
+        for what, (label, longest, buttons) in rows.items():
+            row = laptop_screen.row_containing(win, label)
+            after = buttons + laptop_screen.widgets_after(row, label)
+
+            def state(text):
+                label.setText(text)
+                QApplication.processEvents()
+                return ([laptop_screen.x_in(win, w) for w in after],
+                        row.geometry().height())
+
+            empty_x, empty_height = state("")
+            long_x, long_height = state(longest)
+            assert long_x == empty_x, (
+                f"with the {what} label empty, the widgets after it are at x = "
+                f"{empty_x}; with its longest text, at x = {long_x}")
+            assert long_height == empty_height, (
+                f"the row of the {what} label is {empty_height} px high when it is "
+                f"empty and {long_height} px with its longest text")
+    finally:
+        win.close()

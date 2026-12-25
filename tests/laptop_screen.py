@@ -13,7 +13,7 @@ test_window_sizing.py and test_windows_open.py.
 """
 import contextlib
 
-from PyQt6.QtWidgets import QApplication, QLabel, QMainWindow
+from PyQt6.QtWidgets import QApplication, QLabel, QLayout, QMainWindow, QWidget
 
 from smfs_catalog import style
 from smfs_catalog.widgets import FlowLayout
@@ -125,6 +125,22 @@ def wrapped_height(window):
         window.close()
 
 
+def widest_parts(window, n=3):
+    """Show the window, close it, and describe its `n` widest visible parts by
+    their smallest width, so a width failure names what sets the width."""
+    window.show()
+    QApplication.processEvents()
+    try:
+        parts = sorted(
+            ((w.minimumSizeHint().width(), type(w).__name__,
+              (getattr(w, "text", lambda: "")() or "")[:40])
+             for w in window.findChildren(QWidget) if w.isVisible()),
+            key=lambda part: part[0], reverse=True)
+        return "; ".join(f"{cls} {text!r} {width} px" for width, cls, text in parts[:n])
+    finally:
+        window.close()
+
+
 def flow_layouts(window):
     """Every FlowLayout in the window."""
     return window.findChildren(FlowLayout)
@@ -134,6 +150,27 @@ def wrapped_labels(window):
     """Every visible word-wrapped QLabel in the window."""
     return [lbl for lbl in window.findChildren(QLabel)
             if lbl.wordWrap() and lbl.isVisible()]
+
+
+def row_containing(window, widget):
+    """The layout of the window that holds `widget` directly (a FlowLayout or a
+    box layout), or None."""
+    for layout in window.findChildren(QLayout):
+        if layout.indexOf(widget) >= 0:
+            return layout
+    return None
+
+
+def widgets_after(layout, widget):
+    """The widgets that follow `widget` in `layout`, in order."""
+    items = [layout.itemAt(i) for i in range(layout.count())]
+    index = next(i for i, item in enumerate(items) if item.widget() is widget)
+    return [item.widget() for item in items[index + 1:] if item.widget() is not None]
+
+
+def x_in(window, widget):
+    """The x position of `widget`'s left edge in `window`."""
+    return widget.mapTo(window, widget.rect().topLeft()).x()
 
 
 def squeezed(window):

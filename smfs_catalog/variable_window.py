@@ -36,7 +36,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QCheckBox, QDoubleSpinBox, QHBoxLayout, QLabel, QListWidget,
+    QCheckBox, QDoubleSpinBox, QLabel, QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QSplitter,
     QVBoxLayout, QWidget,
 )
@@ -49,7 +49,10 @@ from . import regression as _reg
 from .export_utils import slug as _slug
 from . import style
 from . import clustering as _clustering
-from .widgets import ClusterColourBar, keep_minimum_height
+from .widgets import (
+    ClusterColourBar, FlowLayout, LabeledControl, keep_minimum_height,
+    reserve_width,
+)
 from .qt_utils import _DateAxis, _make_session_header, set_si_label, fit_on_screen, signals_blocked
 from . import variables as _vars
 from .roi_pipeline import SEG_SUMMARY_KEYS, read_segment_select
@@ -207,15 +210,23 @@ class VariableStatsWindow(QMainWindow):
         self._info = QLabel("")
         font = style.font(self._info.font(), size_pt=style.FONT_SMALL_PT)
         self._info.setFont(font)
+        # Wraps, so a long owner and readout line cannot set the window's width.
+        # Its minimum width is a floor for the window's: narrower, the wrapped
+        # lines need more height than a laptop screen has with text as wide as
+        # on Windows.
+        self._info.setWordWrap(True)
+        self._info.setMinimumWidth(1000)
         root.addWidget(self._info)
 
         # Readout for the user's current selection (file + value + date).
         self._sel_label = QLabel("")
         self._sel_label.setFont(font)
+        self._sel_label.setWordWrap(True)
         root.addWidget(self._sel_label)
 
         # Options row — the drift-fit toggle's home.
-        rel_row = QHBoxLayout()
+        # A FlowLayout, so the row wraps instead of setting the window's width.
+        rel_row = FlowLayout(margin=0, h_spacing=14, v_spacing=4)
 
         # Drift fit. On by default: the slope is the answer to "is this
         # variable moving over the session", and a diagnostic nobody switches on
@@ -235,9 +246,11 @@ class VariableStatsWindow(QMainWindow):
         self._drift_lbl = QLabel("")
         self._drift_lbl.setFont(font)
         self._drift_lbl.setStyleSheet(style.qss_text())
-        rel_row.addWidget(self._drift_lbl)
-        rel_row.addStretch()
         root.addLayout(rel_row)
+        # On a line of its own and wrapped, so a long readout neither widens
+        # the window nor pushes the row's controls about.
+        self._drift_lbl.setWordWrap(True)
+        root.addWidget(self._drift_lbl)
 
         # Cluster colouring projects the 2DH clustering onto this
         # variable's timeseries, so drift can be read per cluster.
@@ -346,10 +359,10 @@ class VariableStatsWindow(QMainWindow):
 
     # ── Threshold controls ──────────────────────────────────────────────────────
 
-    def _build_threshold_row(self, font) -> QHBoxLayout:
-        """Per-bound enable checkbox + numeric entry + Apply, wired to the lines."""
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Thresholds:"))
+    def _build_threshold_row(self, font) -> FlowLayout:
+        """Per-bound enable checkbox + numeric entry + Apply, wired to the lines.
+        A FlowLayout, so the row wraps instead of setting the window's width."""
+        row = FlowLayout(margin=0, h_spacing=14, v_spacing=4)
 
         self._chk_lo  = QCheckBox("Lower")
         self._spin_lo = QDoubleSpinBox()
@@ -378,16 +391,20 @@ class VariableStatsWindow(QMainWindow):
         self._chk_lo.setFont(font)
         self._chk_hi.setFont(font)
 
-        row.addWidget(self._chk_lo); row.addWidget(self._spin_lo)
-        row.addSpacing(16)
-        row.addWidget(self._chk_hi); row.addWidget(self._spin_hi)
+        row.addWidget(LabeledControl("Thresholds:", self._chk_lo, self._spin_lo))
+        row.addWidget(LabeledControl("", self._chk_hi, self._spin_hi))
         # Show the applied bounds beside the editing controls, using the same
-        # quantity formatting so any discrepancy is visible in place.
+        # quantity formatting so any discrepancy is visible in place.  Its
+        # width is that of its widest form, so the buttons after it stay put.
         self._applied_lbl = QLabel("")
         self._applied_lbl.setStyleSheet(style.qss_text())
+        # Widest form: six decimals, as a stored bound may carry (see above),
+        # and a long unit.
+        reserve_width(self._applied_lbl, [
+            "applied: none — passes all",
+            "applied: -1234.567890 pN/nm ≤ x ≤ -1234.567890 pN/nm"])
         row.addWidget(self._applied_lbl)
 
-        row.addStretch()
         self._apply_btn = QPushButton("Apply thresholds")
         self._apply_btn.clicked.connect(self._apply_thresholds)
         row.addWidget(self._apply_btn)

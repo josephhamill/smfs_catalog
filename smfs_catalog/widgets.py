@@ -363,20 +363,29 @@ class ClusterColourBar(QWidget):
         from . import clustering as _clustering
         self._clustering = _clustering
 
-        lay = QHBoxLayout(self)
+        # The checkbox and the button on one row, the caption under them: the
+        # caption wraps across the bar's whole width, so a long clustering
+        # description cannot set the width of the window that holds the bar.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(2)
+        lay = QHBoxLayout()
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
+        outer.addLayout(lay)
 
         self._chk = QCheckBox("Colour by cluster")
         self._chk.setChecked(False)
         self._chk.toggled.connect(lambda _c: self.changed.emit())
         lay.addWidget(self._chk)
+        lay.addStretch(1)
 
         self._caption = QLabel("")
         self._caption.setFont(style.font(
             self._caption.font(), size_pt=style.FONT_SMALL_PT))
         self._caption.setStyleSheet(style.qss_text())
-        lay.addWidget(self._caption, 1)
+        self._caption.setWordWrap(True)
+        outer.addWidget(self._caption)
 
         self._clear_btn = QPushButton("Clear clusters")
         self._clear_btn.setToolTip(

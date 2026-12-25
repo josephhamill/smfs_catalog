@@ -30,7 +30,6 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -45,7 +44,10 @@ from PyQt6.QtWidgets import (
 
 from . import sample_marks
 from . import style
-from .widgets import SampleMarksToggle, keep_minimum_height
+from .widgets import (
+    FlowLayout, LabeledControl, SampleMarksToggle, keep_minimum_height,
+    reserve_label_widths,
+)
 from . import db as _db
 from . import export_utils as _export
 from .export_utils import slug as _slug
@@ -139,6 +141,10 @@ class ClassLinePlotWindow(QMainWindow):
             "or contour-length summary is shown: a non-event has neither."
         )
         purpose.setWordWrap(True)
+        # A floor for the window's width, kept on this label so a wider row
+        # still widens the window: narrower than this, the wrapped lines need
+        # more height than a laptop screen has with text as wide as on Windows.
+        purpose.setMinimumWidth(900)
         purpose.setStyleSheet(style.qss_inset())
         root.addWidget(purpose)
 
@@ -368,8 +374,9 @@ class ClassLinePlotWindow(QMainWindow):
 
     # ── Navigation row (copied from WlcViewWindow) ────────────────────────────
 
-    def _build_nav_row(self, font) -> QHBoxLayout:
-        nav = QHBoxLayout()
+    def _build_nav_row(self, font) -> FlowLayout:
+        # A FlowLayout, so the row wraps instead of setting the window's width.
+        nav = FlowLayout(margin=0, h_spacing=14, v_spacing=4)
 
         self._btn_auto_rev = QPushButton("◀◀")
         self._btn_auto_rev.setCheckable(True)
@@ -399,25 +406,18 @@ class ClassLinePlotWindow(QMainWindow):
         self._counter = QLabel(); self._counter.setFont(font)
         self._fname_label = QLabel(); self._fname_label.setFont(font)
 
-        nav.addWidget(self._btn_auto_rev)
-        nav.addWidget(self._prev_btn)
-        nav.addWidget(self._next_btn)
-        nav.addWidget(self._btn_auto_fwd)
-        nav.addSpacing(12)
-        nav.addWidget(lbl_slow)
-        nav.addWidget(self._speed_slider)
-        nav.addWidget(lbl_fast)
-        nav.addWidget(self._speed_label)
-        nav.addSpacing(16)
+        nav.addWidget(LabeledControl(
+            "", self._btn_auto_rev, self._prev_btn, self._next_btn,
+            self._btn_auto_fwd))
+        nav.addWidget(LabeledControl(
+            "", lbl_slow, self._speed_slider, lbl_fast, self._speed_label))
         nav.addWidget(self._counter)
-        nav.addSpacing(16)
         nav.addWidget(self._fname_label)
-        nav.addStretch()
-        nav.addSpacing(16)
         go_row, self._go_btns = build_go_to_row(
             self, self._current_path, decomp=True)
-        nav.addLayout(go_row)
-        nav.addSpacing(16)
+        go_widget = QWidget()
+        go_widget.setLayout(go_row)
+        nav.addWidget(go_widget)
         nav.addWidget(SampleMarksToggle())
         self._export_btn = QPushButton("Export list…")
         self._export_btn.setToolTip(
@@ -483,6 +483,11 @@ class ClassLinePlotWindow(QMainWindow):
         queue = _db.list_queue(self._db_path)
         self._rows = [r for r in queue if r["event"] == self._classification]
         self._cohort_paths = [r["path"] for r in self._rows]
+        # Re-measured only when the cohort changes: this runs on every
+        # classified batch, and measuring every name takes ~0.4 s at 40 000.
+        if self._cohort_paths != getattr(self, "_reserved_for", None):
+            reserve_label_widths(self._counter, self._fname_label, self._cohort_paths)
+            self._reserved_for = list(self._cohort_paths)
         self._event_paths  = [r["path"] for r in queue if r["event"] == "event"]
         with signals_blocked(self._list):
             self._list.clear()
