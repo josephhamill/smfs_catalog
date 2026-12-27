@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from datetime import datetime
 from dataclasses import replace
-from typing import Optional
+from typing import Collection, Optional
 
 import numpy as np
 from scipy import sparse
@@ -143,6 +143,7 @@ def connect_read_only(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(Path(os.path.abspath(db_path)).as_uri() + "?mode=ro",
                            uri=True)
     conn.row_factory = sqlite3.Row
+    conn.create_function("path_matches", 2, path_matches, deterministic=True)
     return conn
 
 
@@ -1758,6 +1759,80 @@ def profile_defaults() -> dict[str, float | str]:
     return {**PARAM_DEFAULTS, **view_defaults()}
 
 
+def _profile(conn: sqlite3.Connection, name: str) -> dict:
+    """The stored profile of `name`: {} when it has none or it is unreadable."""
+    import json
+
+    row = conn.execute(
+        "SELECT params_json FROM experimentalist_profiles "
+        "WHERE experimentalist = ?", (name,),
+    ).fetchone()
+    if row is None:
+        return {}
+    try:
+        value = json.loads(row[0])
+        return value if isinstance(value, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def _resolve_param_set(
+    profile: dict,
+    shared: dict,
+    updates: Optional[dict[str, float]] = None,
+) -> AnalysisParams:
+    """The complete set: each key from `profile`, else `shared`, else PARAM_DEFAULTS, then `updates`."""
+    resolved: dict[str, float] = {}
+    for key, dflt in PARAM_DEFAULTS.items():
+        for src in (profile, shared):
+            try:
+                resolved[key] = float(src[key])
+                break
+            except (KeyError, TypeError, ValueError):
+                continue
+        else:
+            resolved[key] = float(dflt)
+    if not any("roi_inner_threshold_nm_per_nm" in src for src in (profile, shared)):
+        resolved["roi_inner_threshold_nm_per_nm"] = resolved["roi_threshold_nm_per_nm"]
+    for key, value in (updates or {}).items():
+        if key not in PARAM_KEYS:
+            raise KeyError(f"unknown analysis parameter: {key}")
+        resolved[key] = float(value)
+    return AnalysisParams.from_mapping(resolved)
+
+
+def owner_param_sets(
+    db_path: str = DEFAULT_DB_PATH,
+    conn: Optional[sqlite3.Connection] = None,
+) -> dict[str, AnalysisParams]:
+    """The set each owner's files are analysed under when they head the queue.
+
+    One entry per stored profile plus DEFAULT_EXPERIMENTALIST, which is always
+    present and whose set also serves every owner without a profile.  Each set
+    is resolved as _materialized_param_set resolves it, without writing.  These
+    sets judge which stored results the queue would serve; analysis itself
+    computes with the one set in force (load_analysis_params).  A profile
+    holding a value its parameter cannot take raises ValueError naming the
+    owner.
+    """
+    def resolve(name: str, profile: dict, shared: dict) -> AnalysisParams:
+        try:
+            return _resolve_param_set(profile, shared)
+        except (ValueError, OverflowError) as exc:
+            raise ValueError(f"{name}'s parameter profile: {exc}") from exc
+
+    with _borrowed(conn, db_path) as c:
+        names = [r[0] for r in c.execute(
+            "SELECT experimentalist FROM experimentalist_profiles "
+            "ORDER BY experimentalist")]
+        shared = _profile(c, DEFAULT_EXPERIMENTALIST)
+        out = {DEFAULT_EXPERIMENTALIST: resolve(DEFAULT_EXPERIMENTALIST, shared, {})}
+        for name in names:
+            if name != DEFAULT_EXPERIMENTALIST:
+                out[name] = resolve(name, _profile(c, name), shared)
+    return out
+
+
 def _materialized_param_set(
     db_path: str,
     updates: Optional[dict[str, float]] = None,
@@ -1780,38 +1855,9 @@ def _materialized_param_set(
         owner = (str(owner_row[0]) if owner_row and owner_row[0]
                  else DEFAULT_EXPERIMENTALIST)
 
-        def _profile(name: str) -> dict:
-            row = conn.execute(
-                "SELECT params_json FROM experimentalist_profiles "
-                "WHERE experimentalist = ?", (name,),
-            ).fetchone()
-            if row is None:
-                return {}
-            try:
-                value = json.loads(row[0])
-                return value if isinstance(value, dict) else {}
-            except (TypeError, ValueError):
-                return {}
-
-        profile = _profile(owner)
-        shared = {} if owner == DEFAULT_EXPERIMENTALIST else _profile(DEFAULT_EXPERIMENTALIST)
-        resolved: dict[str, float] = {}
-        for key, dflt in PARAM_DEFAULTS.items():
-            for src in (profile, shared):
-                try:
-                    resolved[key] = float(src[key])
-                    break
-                except (KeyError, TypeError, ValueError):
-                    continue
-            else:
-                resolved[key] = float(dflt)
-        if not any("roi_inner_threshold_nm_per_nm" in src for src in (profile, shared)):
-            resolved["roi_inner_threshold_nm_per_nm"] = resolved["roi_threshold_nm_per_nm"]
-        for key, value in (updates or {}).items():
-            if key not in PARAM_KEYS:
-                raise KeyError(f"unknown analysis parameter: {key}")
-            resolved[key] = float(value)
-        params = AnalysisParams.from_mapping(resolved)
+        profile = _profile(conn, owner)
+        shared = {} if owner == DEFAULT_EXPERIMENTALIST else _profile(conn, DEFAULT_EXPERIMENTALIST)
+        params = _resolve_param_set(profile, shared, updates)
 
         # Preserve the profile's view settings and any future non-analysis
         # fields while filling/replacing only analysis keys.
@@ -2789,6 +2835,27 @@ def list_queue(db_path: str = DEFAULT_DB_PATH) -> list[sqlite3.Row]:
 
 QUEUE_FRESHNESS = ("fresh", "stale", "new")
 
+FRESHNESS_LABEL = {
+    "fresh": "up to date",
+    "stale": "stale params",
+    "new":   "not analysed",
+}
+
+
+def _freshness_case(params_sql: str, code_sql: str) -> str:
+    """SQL for one result's state over the alias `r` (analysis_results).
+
+    'new' when there is no stored result, 'fresh' when its parameters and code
+    version equal the expressions given, else 'stale'.  A missing code version,
+    stored or current, is never fresh: the fast path serves nothing without one
+    (get_analysis_result).  The arguments are SQL expressions such as "?";
+    values are always bound.
+    """
+    return (f"CASE WHEN r.params_json IS NULL THEN 'new' "
+            f"WHEN r.params_json IS {params_sql} "
+            f"AND r.code_version = {code_sql} THEN 'fresh' "
+            f"ELSE 'stale' END")
+
 
 def queue_freshness(
     params_json:  str,
@@ -2798,26 +2865,80 @@ def queue_freshness(
     """{file_id: 'fresh'|'stale'|'new'} for every row currently in the queue."""
     conn = get_connection(db_path)
     try:
-        rows = conn.execute("""
+        rows = conn.execute(f"""
             SELECT q.file_id            AS file_id,
-                   r.params_json        AS stored_params,
-                   r.code_version       AS stored_code
+                   {_freshness_case("?", "?")} AS state
             FROM   analysis_queue q
             LEFT JOIN analysis_results r
                    ON r.file_id = q.file_id AND r.analysis_type = 'event'
-        """).fetchall()
+        """, (params_json, code_version)).fetchall()
     finally:
         conn.close()
+    return {int(r["file_id"]): r["state"] for r in rows}
 
-    out: dict[int, str] = {}
-    for r in rows:
-        if r["stored_params"] is None:
-            out[int(r["file_id"])] = "new"
-        elif r["stored_params"] == params_json and r["stored_code"] == code_version:
-            out[int(r["file_id"])] = "fresh"
-        else:
-            out[int(r["file_id"])] = "stale"
-    return out
+
+def day_states(
+    signatures: dict[str, str],
+    code_version: Optional[str],
+    db_path: str = DEFAULT_DB_PATH,
+    flt: Optional[FileFilter] = None,
+    *,
+    curve_types: Collection[str],
+    conn: Optional[sqlite3.Connection] = None,
+) -> dict[str, dict[str, int]]:
+    """{measured_date: {"fresh": n, "stale": n, "new": n}}, days in date order.
+
+    Each file is judged by the queue's rule (_freshness_case) against its own
+    owner's entry in `signatures`, or Default's when the owner has none; the
+    owner is the file's experimentalist, Default when it is empty.  The queue
+    judges every queued file against the set of the owner at its head, so the
+    two agree on that owner's files; another owner's file analysed under the
+    head owner's set is up to date in the queue and stale here.  Counted are
+    the usable, parsed, canonical (first-copy) files of `flt` whose curve type
+    is in `curve_types` and which have a date.  Left out: unusable files,
+    non-canonical duplicates, parse failures, undated files, and curve types
+    not in `curve_types`; a day holding only such files is absent.  The filter's
+    date range is ignored.  Empty `curve_types` gives {} without a query.
+    Reads only, and works on a connect_read_only connection.
+    """
+    if not curve_types:
+        return {}
+    flt = replace(flt or FileFilter(), parse_ok=True, usable=True, unique=True,
+                  date_from=None, date_to=None)
+    clauses, where_params = _file_filter_clauses(flt)
+    types = list(curve_types)
+    clauses.append(f"f.curve_type IN ({','.join('?' * len(types))})")
+    clauses.append("f.measured_date IS NOT NULL AND f.measured_date != ''")
+    pairs = dict(signatures)
+    pairs.setdefault(DEFAULT_EXPERIMENTALIST, None)
+    values = ",".join("(?,?)" for _ in pairs)
+    params: list = [v for kv in pairs.items() for v in kv]
+    params += [pairs[DEFAULT_EXPERIMENTALIST], code_version,
+               DEFAULT_EXPERIMENTALIST]
+    params += where_params + types
+    case = _freshness_case("COALESCE(s.signature, ?)", "?")
+    sql = f"""
+        WITH sig(owner, signature) AS (VALUES {values})
+        SELECT day,
+               SUM(state = 'fresh') AS fresh,
+               SUM(state = 'stale') AS stale,
+               SUM(state = 'new')   AS new
+        FROM (
+            SELECT f.measured_date AS day, {case} AS state
+            FROM   files f
+            LEFT JOIN analysis_results r
+                   ON r.file_id = f.id AND r.analysis_type = 'event'
+            LEFT JOIN sig s
+                   ON s.owner = COALESCE(NULLIF(f.experimentalist, ''), ?)
+            WHERE  {" AND ".join(clauses)}
+        )
+        GROUP BY day
+        ORDER BY day
+    """
+    with _borrowed(conn, db_path) as c:
+        rows = c.execute(sql, params).fetchall()
+    return {r["day"]: {"fresh": int(r["fresh"]), "stale": int(r["stale"]),
+                       "new": int(r["new"])} for r in rows}
 
 
 def _now() -> str:

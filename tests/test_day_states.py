@@ -11,12 +11,15 @@ The calendar's per-day states agree with the analysis queue's states.
 
 A stored result is up to date ("fresh") when its parameter signature and code
 version equal the ones in force, stale when either differs, and "new" when the
-file has no result.  The queue and the calendar judge files by this one rule,
-so a day's counts say what the queue would say about the same files.
+file has no result.  The queue and the calendar judge files by this one rule.
+The queue judges every queued file against the set of the owner at its head;
+the calendar judges each file against its own owner's set, so the two agree on
+the files of the owner heading the queue.
 
 What is checked:
 (a) queue_freshness gives fresh, stale (parameters), stale (code), new, and
-    treats a missing code version as equal to a missing stored one;
+    never fresh when the stored or the current code version is missing, since
+    the fast path serves nothing without one;
 (b) the signature the calendar holds for the owner heading the queue is the
     signature the queue itself uses, including for an owner whose profile
     holds only a few keys and for an owner with no profile at all, whose files
@@ -31,12 +34,16 @@ What is checked:
 (f) a scope narrows the counts, its date range is ignored, and a path search
     works through a read-only connection;
 (g) the curve types with an analysis pipeline are those whose lane is not the
-    placeholder lane.
+    placeholder lane;
+(h) a profile holding a value its parameter cannot take raises an error that
+    names its owner, so the calendar says whose profile to fix.
 """
 
 import json
 import os
 import sys
+
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -114,9 +121,27 @@ def test_queue_freshness_fresh_stale_new(catalog):
     _queue(catalog, a, b, c, d)
     got = _db.queue_freshness('{"p": 1}', "v1", catalog)
     assert got == {a: "fresh", b: "stale", c: "stale", d: "new"}
-    _queue(catalog, e)
-    assert _db.queue_freshness('{"p": 1}', None, catalog) == {e: "fresh"}
-    assert _db.queue_freshness('{"p": 1}', "v1", catalog) == {e: "stale"}
+    _queue(catalog, a, e)
+    assert _db.queue_freshness('{"p": 1}', None, catalog) == {
+        a: "stale", e: "stale"}
+    assert _db.queue_freshness('{"p": 1}', "v1", catalog) == {
+        a: "fresh", e: "stale"}
+
+
+def test_no_code_version_is_never_up_to_date(catalog):
+    sig = _sigs(catalog)["Default"]
+    f1 = _add(catalog, "1.ibw", None, "2026-02-01")
+    f2 = _add(catalog, "2.ibw", None, "2026-02-01")
+    _result(catalog, f1, sig, None)
+    _result(catalog, f2, sig, CODE)
+    assert _db.day_states({"Default": sig}, None, catalog, curve_types=EVENT) == {
+        "2026-02-01": {"fresh": 0, "stale": 2, "new": 0}}
+
+
+def test_a_broken_profile_names_its_owner(catalog):
+    _db.set_experimentalist_profile("Zed", '{"roi_window_pts": NaN}', catalog)
+    with pytest.raises(ValueError, match="Zed"):
+        _db.owner_param_sets(catalog)
 
 
 def test_freshness_labels_cover_the_states():

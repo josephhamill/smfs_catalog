@@ -704,6 +704,22 @@ def current_signature(db_path: str) -> tuple[str, str | None]:
             cache_version())
 
 
+def owner_signatures(
+    db_path: str, conn=None,
+) -> tuple[dict[str, str], str | None]:
+    """
+    ({owner: all_params}, scientific-method version) for every owner.
+
+    For the owner heading the queue, the pair is exactly current_signature's,
+    so a result that matches it is one the fast path would serve.  The sets
+    are read without writing; analysis itself computes with the one set in
+    force.
+    """
+    sets = _db.owner_param_sets(db_path, conn=conn)
+    return ({owner: pipeline_params_from(p).all_params
+             for owner, p in sets.items()}, cache_version())
+
+
 def _lane_no_pipeline_yet(
     file_id: int, path: str, db_path: str, conn=None,
 ) -> tuple[str, bool]:
@@ -831,6 +847,12 @@ MODALITY_PIPELINES = {
     "image_ac":           _lane_no_pipeline_yet,
     "unknown":            _lane_no_pipeline_yet,
 }
+
+
+def analysable_curve_types() -> frozenset[str]:
+    """The curve types whose lane is an analysis, not the placeholder."""
+    return frozenset(key for key, lane in MODALITY_PIPELINES.items()
+                     if lane is not _lane_no_pipeline_yet)
 
 
 def analyse_file(
