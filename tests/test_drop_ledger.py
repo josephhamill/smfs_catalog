@@ -223,10 +223,10 @@ check("changing a parameter cannot make an unanalysed row anything but new",
 # The classes are exactly what the dashboard knows how to label.
 from smfs_catalog import dashboard_window as _dash
 check("every freshness class has a Status-column label",
-      set(_db.QUEUE_FRESHNESS) == set(_dash._FRESHNESS_LABEL))
+      set(_db.QUEUE_FRESHNESS) == set(_db.FRESHNESS_LABEL))
 check("no freshness class is labelled 'pending' — the word that meant two "
       "things",
-      "pending" not in {v.lower() for v in _dash._FRESHNESS_LABEL.values()})
+      "pending" not in {v.lower() for v in _db.FRESHNESS_LABEL.values()})
 
 # The Status header's drill-down must report the same classes as the column.
 # Feeding CategoricalStatsWindow the raw analysis_queue.status would put
