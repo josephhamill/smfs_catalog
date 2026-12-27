@@ -732,12 +732,9 @@ def bootstrap_fit_ci(
 #   1 Gaussian : ours 3 params - 1 = 2;  sklearn 1 + 1 + 0 = 2.
 #   2 Gaussians: ours 6 params - 1 = 5;  sklearn 2 + 2 + 1 = 5.
 
-# Stamped into every gof dict so a stored fit says which basis produced its
-# AICc, and a comparison table can refuse to rank the two against each other.
-# The absence of the key identifies the legacy bin-count basis because the
-# number itself does not identify the method that produced it.
+# Stamped into every gof dict, and so into every export's manifest, because
+# the number itself does not say which method produced it.
 IC_BASIS        = "per_sample_loglik"
-IC_BASIS_LEGACY = "binned_sse"
 
 
 def composite_density(components: list[ModelSpec], popt) -> "Callable | None":

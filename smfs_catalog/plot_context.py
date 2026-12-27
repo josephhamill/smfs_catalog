@@ -59,8 +59,9 @@ class ExportContext:
 
 @dataclass(frozen=True)
 class FitContext:
-    """Where a fit pane's data came from: the database its fits are saved to,
-    the file paths behind each data point, and the on-screen caption."""
+    """Where a fit pane's data came from: the catalog database, which names the
+    export folder and the settings an export's manifest records; the file paths
+    behind each data point; and the on-screen caption."""
     db_path: str
     paths: list[str] = field(default_factory=list)
     caption: str = ""
