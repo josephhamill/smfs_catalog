@@ -261,6 +261,7 @@ QUANTITIES: dict[str, Quantity] = {
     "roi_inner_threshold_nm_per_nm": Quantity(NM_PER_NM, 4),
     "roi_post_snapoff_mask_nm":      Quantity(NM, 1),
     "roi_onset_threshold_nm":        Quantity(NM, 3),
+    "roi_onset_window_nm":           Quantity(NM, 3),
     "roi_detector_mode_idx":         INTEGER,
     "roi_prominence":                Quantity(NM_PER_NM, 3),
     "roi_min_distance_pts":          Quantity(PTS, 0, integer=True),

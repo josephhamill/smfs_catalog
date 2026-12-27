@@ -132,6 +132,9 @@ ruptures and fits.**
   ROI, WLC and isoforce windows fail, or lose the marker of the landmark that
   was found, a partly stored result could turn an event into a non-event, and
   the 2D histograms could fail on a stored missing value.
+- **A23** `test_onset_window.py`: noise that crosses the onset threshold inside
+  a dip could end the onset search too early, or an onset window of 0 could
+  move an onset from where it was.
 
 **B. Results over many curves: histograms, 2DH, distribution and mixture
 fits, intervals, force spectrum, PCA and clustering.**

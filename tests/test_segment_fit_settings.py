@@ -46,7 +46,7 @@ FIT_FIELDS = {
 EVENT_PARAMS_KEYS = {
     "analysis_revision", "anchor_nm", "cutoff_hz", "trim_pts", "var_window_ms",
     "thresh_retr", "window_pts", "d1_threshold", "inner_threshold", "post_mask_nm",
-    "onset_thr", "detector", "prominence", "distance_pts", "chain_model",
+    "onset_thr", "onset_window", "detector", "prominence", "distance_pts", "chain_model",
     "rupture_algorithm", "walk_back_fit_widths", "walk_back_noise_multiple",
     "muggeo_fit_window_multiplier", "muggeo_tolerance", "muggeo_restarts",
     "invols_offset_pts", "invols_window_pts",

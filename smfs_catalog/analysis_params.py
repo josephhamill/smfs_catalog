@@ -28,6 +28,7 @@ class AnalysisParams(Mapping[str, float]):
     roi_inner_threshold_nm_per_nm: float = 9.0
     roi_post_snapoff_mask_nm: float = 100.0
     roi_onset_threshold_nm: float = -0.2
+    roi_onset_window_nm: float = 0.0
     roi_detector_mode_idx: int = 0
     roi_prominence: float = 0.1
     roi_min_distance_pts: int = 25
@@ -66,6 +67,11 @@ class AnalysisParams(Mapping[str, float]):
         converted["roi_inner_threshold_nm_per_nm"] = min(
             converted["roi_inner_threshold_nm_per_nm"],
             converted["roi_threshold_nm_per_nm"],
+        )
+        # The onset window's top (threshold + window) never goes above 0 nm.
+        converted["roi_onset_window_nm"] = min(
+            max(converted["roi_onset_window_nm"], 0.0),
+            max(0.0, -converted["roi_onset_threshold_nm"]),
         )
         return cls(**converted)
 

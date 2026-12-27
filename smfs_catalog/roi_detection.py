@@ -227,20 +227,27 @@ def find_onset(
     rupture_idx:           int,
     post_snapoff_mask_idx: int,
     threshold_nm:          float,
+    window_nm:             float = 0.0,
 ) -> OnsetSearchResult:
     """
     Locate the molecular-event onset by walking the level signal — the
     baseline-subtracted, Bessel-filtered deflection — back-to-front (leftward
     in forward index) starting from rupture_idx.
 
-    Two-state scan:
-      1. Walk leftward from rupture_idx.  While level[i] is still above
+    The search uses a band from threshold_nm to threshold_nm + window_nm:
+      1. Walk leftward from rupture_idx.  While level[i] is at or above
          threshold_nm, we are in the post-rupture / near-baseline region —
          keep walking.
       2. Once level[i] drops BELOW threshold_nm, state flips to "inside
          dip".
-      3. The first index where level[i] rises back to >= threshold_nm is
-         the onset.
+      3. Inside the dip, the candidate onset is the last index where level
+         crossed up to >= threshold_nm walking left; it is cleared when the
+         level falls back below threshold_nm.
+      4. The dip ends only when level reaches threshold_nm + window_nm; the
+         candidate at that moment is the onset.
+
+    window_nm = 0 is the threshold line alone: the dip ends at the first
+    index back at or above threshold_nm.
 
     Threshold is signed (typical default -0.2 nm — deflection is pulled
     toward the surface during a WLC event).  The Bessel cutoff sets how much
@@ -248,26 +255,34 @@ def find_onset(
     threshold early.
 
     Stops at post_snapoff_mask_idx (inclusive lower bound of the search).
-    Returns onset_idx = -1 if no qualifying crossing is found.
+    Returns onset_idx = -1 if the top of the band is not reached before that
+    bound, including when the level is still inside the band at it.
     """
     n = len(level)
     if rupture_idx < 0 or rupture_idx >= n or n != len(piezo):
         return OnsetSearchResult(-1, float('nan'))
 
     lo = max(0, post_snapoff_mask_idx)
-    state_below = False
+    top = threshold_nm + window_nm
+    in_dip = False
+    candidate: int | None = None
 
     for i in range(rupture_idx, lo - 1, -1):
         v = float(level[i])
-        if not state_below:
+        if not in_dip:
             if v < threshold_nm:
-                state_below = True
+                in_dip = True
+                candidate = None
         else:
-            if v >= threshold_nm:
+            if v >= threshold_nm and candidate is None:
+                candidate = i
+            if v >= top:
                 return OnsetSearchResult(
-                    onset_idx      = i,
-                    onset_piezo_nm = float(piezo[i]),
+                    onset_idx      = candidate,
+                    onset_piezo_nm = float(piezo[candidate]),
                 )
+            if v < threshold_nm:
+                candidate = None
 
     return OnsetSearchResult(-1, float('nan'))
 
