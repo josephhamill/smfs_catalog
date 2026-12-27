@@ -485,6 +485,18 @@ TABLE_TINT_BEST   = "#d4edda"   # green      — best AICc
 TABLE_TINT_RECENT = "#fff3cd"   # yellow     — most recent
 
 
+# A day's analysis state in the date picker: "fresh" = every file up to date,
+# "new" = some file not analysed, "stale" = some file stale (none not analysed),
+# "none" = only files left out.  Stronger than the pale ROW_TINT colours, so
+# the two never read alike, and light enough to keep black day numbers readable.
+DAY_STATE_COLOUR: dict[str, str] = {
+    "fresh": "#3fc497",
+    "new":   "#7aa7f7",
+    "stale": "#ef8f3c",
+    "none":  "#dedede",
+}
+
+
 def row_tint(event: str | None, status: str | None = None) -> str:
     """Tint for one queue/database row.  'running' outranks the verdict."""
     if status == "running":
