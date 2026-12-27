@@ -95,15 +95,18 @@ def test_an_inverted_range_falls_back_rather_than_inventing_edges(values):
 
 @pytest.mark.parametrize("normalized", [True, False])
 def test_the_export_records_the_normalized_flag_and_the_range_provenance(normalized):
+    """The flag is the one the fit was made with: the checkbox may have been
+    toggled since, and the exported bars are the fit's."""
     pytest.importorskip("PyQt6")
     from types import SimpleNamespace
     from smfs_catalog import dist_fit_window
     f = {"n_bins": 20, "range_lo": 1.0, "range_hi": 9.0, "range_is_auto": False,
          "n_excluded_by_range": 3, "starts": [1.0, None, 2.0],
-         "model_label": "G2", "n_peaks": 2, "n_values": 50}
+         "model_label": "G2", "n_peaks": 2, "n_values": 50,
+         "normalized": normalized}
     p = SimpleNamespace(_last_fit=f, _variable="v", _units="u",
                         _context=SimpleNamespace(caption=""),
-                        _plot=SimpleNamespace(normalized=normalized))
+                        _plot=SimpleNamespace(normalized=not normalized))
     prov = dist_fit_window._ModelPane.export_provenance(p)
     assert prov["normalized"] is normalized
     assert prov["n_excluded_by_range"] == 3

@@ -30,7 +30,8 @@ What is checked:
 (d) decomposition and ROI windows: a failed profile lookup survives the
     curve redraw;
 (e) distribution fit window: both bootstrap notes ("No confidence
-    interval", "did not converge") reach the status label.
+    interval", "did not converge") reach the status label, and a note is still
+    shown when the fit has finished.
 """
 
 from __future__ import annotations
@@ -331,3 +332,23 @@ def test_both_bootstrap_notes_reach_the_status_label(monkeypatch, boot, expected
                         _plot=SimpleNamespace(edges=None, normalized=False))
     dfw._ModelPane._run_bootstrap(p, [], [], [], [], [])
     assert expected in lbl.text, lbl.text
+
+
+def test_the_bootstrap_note_is_still_shown_when_the_fit_has_finished(monkeypatch):
+    """The note is written part-way through a fit; nothing later in the same
+    fit may clear it."""
+    import numpy as np
+    from PyQt6.QtWidgets import QApplication
+    from smfs_catalog.plot_context import FitContext
+    _app = QApplication.instance() or QApplication([])   # noqa: F841
+    monkeypatch.setattr(dfw, "CancelableProgress", _Prog)
+    monkeypatch.setattr(dfw, "bootstrap_fit_ci", lambda *_a, **_k: None)
+    data = np.random.default_rng(0).normal(100.0, 10.0, 200)
+    plot = dfw._PlotPane(data, "Rupture force", "pN", caption="")
+    pane = dfw._ModelPane(plot, "Rupture force", "pN",
+                          FitContext("catalog.db", [], ""))
+    pane._model_combo.setCurrentText("Gaussian")
+    pane._add_peak()
+    pane._fit()
+    assert pane._last_fit, "precondition: the fit ran"
+    assert "No confidence interval" in pane._status_label.text()
