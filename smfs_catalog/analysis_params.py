@@ -12,6 +12,11 @@ from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass, fields
 
 
+def onset_window_limit(threshold_nm: float) -> float:
+    """The widest onset window whose top stays at or below 0 nm."""
+    return max(0.0, -float(threshold_nm))
+
+
 @dataclass(frozen=True)
 class AnalysisParams(Mapping[str, float]):
     """One validated parameter snapshot; the inner ROI tier never exceeds outer."""
@@ -71,7 +76,7 @@ class AnalysisParams(Mapping[str, float]):
         # The onset window's top (threshold + window) never goes above 0 nm.
         converted["roi_onset_window_nm"] = min(
             max(converted["roi_onset_window_nm"], 0.0),
-            max(0.0, -converted["roi_onset_threshold_nm"]),
+            onset_window_limit(converted["roi_onset_threshold_nm"]),
         )
         return cls(**converted)
 
