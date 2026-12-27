@@ -25,7 +25,8 @@ What is checked:
 (c) day_state and count_line give the right state and line for each mix of
     counts, with thousands separators;
 (d) closing the dialog while the read is still running stops the read at once
-    and leaves no thread running, and shows no failure;
+    and leaves no thread running, and shows no failure, also when the close
+    comes while no query is running and the next query starts afterwards;
 (e) a read that fails shows "Day states failed: <type>: <message>" under the
     calendar.
 """
@@ -210,6 +211,39 @@ def test_closing_during_a_read_stops_it_at_once(analysed, monkeypatch):
     finally:
         dlg._worker.cancel()
         dlg._worker.wait(10000)
+
+
+FINITE_QUERY_ROWS = 40_000_000    # about 7 s of SQL on the development machine
+
+
+def test_closing_between_two_queries_stops_the_next_one_at_once(analysed, monkeypatch):
+    started = threading.Event()
+
+    def signatures(*args, **kwargs):
+        started.set()
+        time.sleep(0.3)               # no SQL runs now: an interrupt finds nothing to stop
+        return {"Default": "x"}, "v"
+
+    def finite(*args, conn=None, **kwargs):
+        return conn.execute(
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c "
+            f"WHERE x < {FINITE_QUERY_ROWS}) SELECT count(*) FROM c").fetchone()
+
+    monkeypatch.setattr(curve_analysis, "owner_signatures", signatures)
+    monkeypatch.setattr(db, "day_states", finite)
+    dlg = _shown(DatePickerDialog(analysed[0]))
+    try:
+        assert started.wait(10)
+        t0 = time.monotonic()
+        dlg.close()
+        elapsed = time.monotonic() - t0
+        assert elapsed < 1.0, f"closing took {elapsed:.2f} s"
+        assert not dlg._worker.isRunning()
+        QApplication.processEvents()
+        assert "failed" not in dlg._state_line.text()
+    finally:
+        dlg._worker.cancel()
+        dlg._worker.wait(20000)
 
 
 # ── (e) a failing read ───────────────────────────────────────────────────────
