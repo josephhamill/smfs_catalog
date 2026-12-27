@@ -30,6 +30,8 @@ What is checked:
 (d) closing the dialog while the read is still running stops the read at once
     and leaves no thread running, and shows no failure, also when the close
     comes while no query is running and the next query starts afterwards;
+    a dialog destroyed without being closed, during a read, stops the read and
+    does not abort the program;
 (e) a read that fails shows "Day states failed: <type>: <message>" under the
     calendar.
 """
@@ -262,6 +264,26 @@ def test_closing_during_a_read_stops_it_at_once(analysed, monkeypatch):
     finally:
         dlg._worker.cancel()
         dlg._worker.wait(10000)
+
+
+def test_destroying_the_dialog_during_a_read_stops_the_read_without_aborting(
+        analysed, monkeypatch):
+    from PyQt6 import sip
+    started = threading.Event()
+
+    def endless(*args, conn=None, **kwargs):
+        started.set()
+        return conn.execute(
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) "
+            "SELECT count(*) FROM c").fetchone()
+
+    monkeypatch.setattr(db, "day_states", endless)
+    dlg = DatePickerDialog(analysed[0])
+    assert started.wait(10)
+    t0 = time.monotonic()
+    sip.delete(dlg)           # no done(): Qt aborts the process if a thread still runs
+    elapsed = time.monotonic() - t0
+    assert elapsed < 1.0, f"destroying took {elapsed:.2f} s"
 
 
 FINITE_QUERY_ROWS = 40_000_000    # about 7 s of SQL on the development machine
