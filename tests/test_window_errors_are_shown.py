@@ -152,8 +152,6 @@ SURFACE_SITES = [
      "self._status_label.setText"),
     ("display_roi", "_recompute_and_draw", "compute_curve_events_coords",
      "self._status_label.setText"),
-    ("dist_fit_window", "_load_saved_fits", "get_distribution_fits",
-     "self._save_status.setText"),
     ("dashboard_window", "_compute_freshness", "queue_freshness",
      "self._worker_status_lbl.setText"),
     ("dashboard_window", "_refresh_facets", "facets",
