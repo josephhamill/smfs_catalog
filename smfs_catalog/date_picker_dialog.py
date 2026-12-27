@@ -298,6 +298,8 @@ class DatePickerDialog(QDialog):
             counts = states.get(ds, {})
             fmt = QTextCharFormat()
             fmt.setFontWeight(QFont.Weight.Bold)
+            # Qt writes Saturday and Sunday in red, unreadable on these colours.
+            fmt.setForeground(QColor(style.INK))
             fmt.setBackground(QColor(style.DAY_STATE_COLOUR[day_state(counts)]))
             fmt.setToolTip(count_line(ds, n, counts))
             self._cal.setDateTextFormat(qd, fmt)

@@ -25,6 +25,9 @@ What is checked:
     full text as a tooltip, since the list may cut it off; and the date the
     calendar has selected is drawn in its state colour, with no selection
     highlight, and a selected day without data looks like an unselected one;
+    every coloured day, Saturday and Sunday included, writes its number in the
+    app's ink colour, not Qt's red for weekends, which is unreadable on the
+    state colours;
 (c) day_state and count_line give the right state and line for each mix of
     counts, with thousands separators;
 (d) closing the dialog while the read is still running stops the read at once
@@ -200,6 +203,21 @@ def test_the_selected_date_does_not_hide_its_state_colour(analysed, monkeypatch)
         dlg._cal.setSelectedDate(QDate(2026, 1, 15))
         QApplication.processEvents()
         assert _cell_pixel(dlg, 15) == plain
+    finally:
+        dlg.close()
+
+
+def test_every_coloured_day_writes_its_number_in_ink_weekends_included(analysed, monkeypatch):
+    first, second = list(PER_DATE)
+    _fake_states(monkeypatch, {first: {"fresh": 1, "stale": 1, "new": 0}})
+    dlg = _shown(DatePickerDialog(analysed[0]))
+    try:
+        _arrived(dlg)
+        weekend = dlg._cal.weekdayTextFormat(Qt.DayOfWeek.Saturday).foreground()
+        assert weekend.color().name() != style.INK.lower(), \
+            "Qt writes weekends in its own colour, which the day's format must override"
+        for ds in (first, second):
+            assert _format(dlg, ds).foreground().color().name() == style.INK.lower(), ds
     finally:
         dlg.close()
 
