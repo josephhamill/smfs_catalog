@@ -12,6 +12,8 @@ held, after which building the next window crashes the interpreter.
 
 `catalog` is the shared mock catalog: a real-schema database in a temp folder,
 built by db.initialise.  `add_files` puts a known number of file rows in it.
+`analysed` is a catalog of six analysed files, made once per test file by
+analysed_catalog.py.
 """
 import os
 
@@ -41,6 +43,13 @@ def catalog(tmp_path):
     path = str(tmp_path / "catalog.db")
     db.initialise(path)
     return path
+
+
+@pytest.fixture(scope="module")
+def analysed(tmp_path_factory):
+    """(db_path, stored paths in order, {stored path: variant}, event paths); see analysed_catalog.py."""
+    import analysed_catalog
+    return analysed_catalog.build(tmp_path_factory.mktemp("analysed"))
 
 
 def add_files(catalog, n):

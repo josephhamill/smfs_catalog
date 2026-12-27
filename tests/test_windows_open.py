@@ -18,16 +18,12 @@ size drawn here, and on Linux again with all text 2.25 times as wide, as
 Windows draws it.  The FFT window is left
 out on purpose: the owner calls it vestigial.
 
-The catalog is made once for the whole file, by the app's own code.  Six files
-are registered, one per synthetic curve in curve_factory (one_rupture,
-two_rupture, noisy_two_rupture, two_outer_events, rising_two_rupture, flat),
-given a temperature and an analyte, and analysed as the app's worker does:
-queued, analysed, and the verdict published.  Only the reading of the curve file
-is replaced, by the synthetic curve of that file.  Five files come out as
-events and the flat one as a non-event; the fixture asserts that, so a failure
-there says the catalog is wrong, not a window.  Every window but Add data reads
-this catalog and does not write to it.  Add data scans, and a scan writes, so it
-opens on an empty catalog of its own.
+The catalog is made once for the whole file, by the app's own code
+(analysed_catalog.py): six analysed synthetic curves, five events and one
+non-event.  Every window but Add data reads this catalog and does not write to
+it.  Add data scans, and a scan writes, so it opens on an empty catalog of its
+own.  The Date picker's list and calendar colours are checked in
+test_date_picker_states.py.
 """
 import os
 import sys
@@ -42,50 +38,6 @@ from PyQt6.QtWidgets import (
 import curve_factory as cf
 import laptop_screen
 from smfs_catalog import curve_analysis, db, qt_utils, quantities, roi_pipeline, style, variables
-
-# one file per variant, in this order, and its measured date: three files on each date
-VARIANT_ORDER = ["one_rupture", "two_rupture", "noisy_two_rupture",
-                 "two_outer_events", "rising_two_rupture", "flat"]
-DATES = ["2026-01-01", "2026-01-02", "2026-01-01", "2026-01-02", "2026-01-01", "2026-01-02"]
-NOT_PUBLISHED = ("unanalysed", "unusable", "unavailable")
-
-
-@pytest.fixture(scope="module")
-def analysed(tmp_path_factory):
-    """(db_path, stored paths in order, {stored path: variant}, event paths)."""
-    folder = tmp_path_factory.mktemp("windows_open")
-    db_path = str(folder / "catalog.db")
-    db.initialise(db_path)
-
-    paths, variant_of, ids = [], {}, []
-    for variant, date in zip(VARIANT_ORDER, DATES):
-        raw = f"/data/session/{variant}.ibw"
-        db.upsert_file(
-            {"path": raw, "filename": f"{variant}.ibw",
-             "first_seen": "2026-01-01T00:00:00", "last_seen": "2026-01-01T00:00:00",
-             "parse_ok": 1, "curve_type": "continuous_stretch", "analyte": "titin",
-             "measured_date": date}, db_path)
-        stored = db.normalize_path(raw)
-        paths.append(stored)
-        variant_of[stored] = variant
-        ids.append(db.get_file_id(stored, db_path))
-        db.write_file_metadata(ids[-1], {"ThermalTemperature": 298.15}, db_path)
-
-    db.enqueue_files(ids, db_path)
-    verdicts = {}
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr("smfs_catalog.curve_analysis.load_force_curve",
-                   lambda p: cf.make_curve(variant_of[db.normalize_path(p)]))
-        for file_id, path in zip(ids, paths):
-            verdict, _ = curve_analysis.analyse_file(file_id, path, db_path)
-            verdicts[variant_of[path]] = verdict
-            if verdict not in NOT_PUBLISHED:
-                db.set_event(file_id, verdict, db_path)
-
-    assert verdicts == {v: ("non_event" if v == "flat" else "event") for v in VARIANT_ORDER}
-    event_paths = [p for p in paths if variant_of[p] != "flat"]
-    return db_path, paths, variant_of, event_paths
-
 
 @pytest.fixture
 def curve_files(monkeypatch, analysed):
@@ -278,18 +230,6 @@ def test_define_metadata_dialog_offers_the_analyte_the_catalog_holds(analysed):
         offered = [{box.itemText(i) for i in range(box.count())}
                    for box in dlg.findChildren(QComboBox)]
         assert any("titin" in items for items in offered)
-    finally:
-        dlg.close()
-
-
-def test_date_picker_dialog_lists_each_measured_date_with_its_file_count(analysed):
-    from smfs_catalog.date_picker_dialog import DatePickerDialog
-    db_path, _, _, _ = analysed
-    per_date = {d: DATES.count(d) for d in sorted(set(DATES))}
-    dlg = _shown(DatePickerDialog(db_path))
-    try:
-        listed = [t for lw in dlg.findChildren(QListWidget) for t in _list_texts(lw)]
-        assert listed == [f"{d}    ({n} files)" for d, n in per_date.items()]
     finally:
         dlg.close()
 

@@ -25,7 +25,8 @@ What is checked:
     line colours stand out on the white plot; the landmark colours drawn
     together separate; data is drawn in uncoloured black or grey, so a
     coloured line is always a model; status colours and the reference colour are never series
-    colours; the 2DH intensity ramp is grey and stops short of the black that
+    colours; the calendar's day-state colours are the four states, separate
+    from each other, and carry black text at 4.5:1; the 2DH intensity ramp is grey and stops short of the black that
     means over-exposed; the PCA loading map runs blue-white-red around zero;
 (c) the right-most ROI on a curve always gets the same colour, the segments
     of an ROI darken towards the last one, and a palette that runs out
@@ -49,6 +50,7 @@ CHROMA_FLOOR = 0.10           # OKLCH C
 CVD_TARGET, CVD_FLOOR = 8.0, 6.0
 NORMAL_FLOOR = 15.0
 CONTRAST_MIN = 3.0
+TEXT_CONTRAST_MIN = 4.5
 
 MACHADO = {
     "protan": [[0.152286, 1.052583, -0.204868],
@@ -141,6 +143,7 @@ def test_validator_matches_reference_numbers():
 @pytest.mark.parametrize("name,palette", [
     ("SERIES_LINE", style.SERIES_LINE),
     ("SERIES_LABELED", style.SERIES_LABELED),
+    ("DAY_STATE_COLOUR", list(style.DAY_STATE_COLOUR.values())),
 ])
 def test_palette_separation(name, palette):
     """Any two slots must be tellable apart — by a colour-blind reader (CVD)
@@ -171,6 +174,16 @@ def test_series_line_is_contrast_safe_as_a_bare_line():
     for hexv in style.SERIES_LINE:
         c = _contrast(hexv, style.SURFACE)
         assert c >= CONTRAST_MIN, f"{hexv}: {c:.2f}:1 on {style.SURFACE}"
+
+
+def test_day_state_colours_are_the_four_states_and_carry_black_text():
+    """The date picker's calendar writes a day's number in black on the day's
+    state colour, so every one of the four must keep black text readable.  The
+    grey of 'none' is meant to be grey, so it is left out of the chroma test."""
+    assert set(style.DAY_STATE_COLOUR) == {"fresh", "new", "stale", "none"}
+    for state, hexv in style.DAY_STATE_COLOUR.items():
+        c = _contrast("#000000", hexv)
+        assert c >= TEXT_CONTRAST_MIN, f"{state} {hexv}: {c:.2f}:1 with black text"
 
 
 def test_landmarks_do_not_collide_in_the_panel_they_share():
