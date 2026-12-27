@@ -21,7 +21,10 @@ What is checked:
     stale and not analysed files, with the files left out of those counts
     named, and each data day's background colour and tooltip follow the same
     counts; shown for the real counts of the catalog and for crafted counts
-    that give an orange day and a grey one;
+    that give an orange day and a grey one; each list line also carries its
+    full text as a tooltip, since the list may cut it off; and the date the
+    calendar has selected is drawn in its state colour, with no selection
+    highlight, and a selected day without data looks like an unselected one;
 (c) day_state and count_line give the right state and line for each mix of
     counts, with thousands separators;
 (d) closing the dialog while the read is still running stops the read at once
@@ -147,6 +150,54 @@ def test_a_day_with_some_files_left_out_is_orange_and_a_day_with_none_counted_is
             style.DAY_STATE_COLOUR["stale"].lower()
         assert _format(dlg, second).background().color().name() == \
             style.DAY_STATE_COLOUR["none"].lower()
+    finally:
+        dlg.close()
+
+
+def test_each_list_line_carries_its_full_text_as_a_tooltip(analysed, monkeypatch):
+    states = {list(PER_DATE)[0]: {"fresh": 1, "stale": 1, "new": 0}}
+    _fake_states(monkeypatch, states)
+    dlg = _shown(DatePickerDialog(analysed[0]))
+    try:
+        _arrived(dlg)
+        assert _list_texts(dlg)
+        for i in range(dlg._list.count()):
+            item = dlg._list.item(i)
+            assert item.toolTip() == item.text()
+    finally:
+        dlg.close()
+
+
+def _cell_pixel(dlg, day):
+    """The colour at the top-left corner of the calendar cell of that day of January 2026."""
+    from PyQt6.QtWidgets import QTableView
+    view = dlg._cal.findChild(QTableView)
+    model = view.model()
+    for row in range(model.rowCount()):
+        for col in range(1, model.columnCount()):     # column 0 holds week numbers
+            index = model.index(row, col)
+            if row > 0 and str(index.data(Qt.ItemDataRole.DisplayRole)) == str(day):
+                img = view.grab().toImage()
+                ratio = img.devicePixelRatio()
+                rect = view.visualRect(index)
+                return img.pixelColor(int((rect.left() + 3) * ratio),
+                                      int((rect.top() + 3) * ratio)).name()
+    raise AssertionError(f"no cell for day {day}")
+
+
+def test_the_selected_date_does_not_hide_its_state_colour(analysed, monkeypatch):
+    first = list(PER_DATE)[0]
+    _fake_states(monkeypatch, {first: {"fresh": 1, "stale": 1, "new": 0}})
+    dlg = _shown(DatePickerDialog(analysed[0]))
+    try:
+        _arrived(dlg)
+        dlg._cal.setSelectedDate(QDate(2026, 1, 1))
+        QApplication.processEvents()
+        assert _cell_pixel(dlg, 1) == style.DAY_STATE_COLOUR["stale"].lower()
+        plain = _cell_pixel(dlg, 14)
+        dlg._cal.setSelectedDate(QDate(2026, 1, 15))
+        QApplication.processEvents()
+        assert _cell_pixel(dlg, 15) == plain
     finally:
         dlg.close()
 
