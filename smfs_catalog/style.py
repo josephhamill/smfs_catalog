@@ -479,6 +479,16 @@ ROW_TINT: dict[str, str] = {
     "default":     SURFACE,
 }
 
+# Date-picker calendar: the analysis state of a day's files, drawn as the day's
+# background.  The day's number is drawn in INK on each of them, whatever the
+# system theme.
+DAY_STATE_COLOUR: dict[str, str] = {
+    "fresh": "#3fc497",   # green  — every counted file analysed with current parameters and code
+    "new":   "#7aa7f7",   # blue   — at least one counted file not analysed yet
+    "stale": "#ef8f3c",   # orange — every counted file analysed, some under parameters or code since changed
+    "none":  "#dedede",   # grey   — only files left out (unusable, duplicate, other type)
+}
+
 # Fit-table row states (dist_fit_window / gmm_fit_window held identical copies).
 TABLE_TINT_SAVED  = "#e8f4e8"   # pale green — persisted to the DB
 TABLE_TINT_BEST   = "#d4edda"   # green      — best AICc

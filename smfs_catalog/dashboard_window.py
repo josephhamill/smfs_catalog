@@ -662,7 +662,7 @@ class DashboardWindow(QMainWindow):
         df.addWidget(self._date_from_chk); df.addWidget(self._date_from)
         df.addWidget(self._date_to_chk);   df.addWidget(self._date_to)
         pick_btn = QPushButton("📅 Available…")
-        pick_btn.setToolTip("Show a calendar of dates that have data")
+        pick_btn.setToolTip("Show a calendar of the dates that have data, coloured by their analysis state")
         pick_btn.clicked.connect(self._on_pick_date)
         df.addWidget(pick_btn)
         bot.addWidget(date_box)
