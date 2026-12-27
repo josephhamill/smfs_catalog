@@ -172,13 +172,11 @@ def test_values_the_model_gives_no_density_are_counted_not_dropped():
 # ── (e) every result says which basis produced it ────────────────────────────
 
 def test_every_gof_is_stamped_with_its_basis():
-    """A stored AICc must say which method made it: nothing in the number
-    itself does, and the comparison table ranks on it. Same reasoning as the
-    payload-version bump."""
+    """An exported AICc must say which method made it: nothing in the number
+    itself does."""
     values = _bimodal()
     gof, _, _ = _ls_fit(values, ["Gaussian"])
     assert gof["ic_basis"] == D.IC_BASIS
-    assert D.IC_BASIS != D.IC_BASIS_LEGACY
 
 
 def test_the_binned_statistics_are_still_binned():

@@ -10,7 +10,7 @@
 
 What is checked: with no range set, the bins are numpy's own; a narrowed range
 counts the values it leaves out instead of piling them into the end bars, and
-an export over the full range keeps a rare outlier; the saved fit records the
+an export over the full range keeps a rare outlier; the export records the
 range it was fitted on; a person may ask for any number of bins, and no window
 applies a bin-count rule of its own; a starting guess moves only the starting
 point, the fit may walk away from it, and no parameter is ever held fixed;
@@ -94,17 +94,21 @@ def test_an_inverted_range_falls_back_rather_than_inventing_edges(values):
 
 
 @pytest.mark.parametrize("normalized", [True, False])
-def test_fit_config_json_records_the_normalized_flag_and_the_range_provenance(normalized):
-    import json
+def test_the_export_records_the_normalized_flag_and_the_range_provenance(normalized):
     pytest.importorskip("PyQt6")
+    from types import SimpleNamespace
     from smfs_catalog import dist_fit_window
     f = {"n_bins": 20, "range_lo": 1.0, "range_hi": 9.0, "range_is_auto": False,
-         "n_excluded_by_range": 3, "starts": [[1.0, 2.0]]}
-    cfg = json.loads(dist_fit_window._fit_config_json(f, normalized))
-    assert cfg["normalized"] is normalized
-    assert cfg["n_excluded_by_range"] == 3
-    assert cfg["user_peak_starts"] == [[1.0, 2.0]]
-    assert (cfg["n_bins"], cfg["range_lo"], cfg["range_hi"]) == (20, 1.0, 9.0)
+         "n_excluded_by_range": 3, "starts": [1.0, None, 2.0],
+         "model_label": "G2", "n_peaks": 2, "n_values": 50}
+    p = SimpleNamespace(_last_fit=f, _variable="v", _units="u",
+                        _context=SimpleNamespace(caption=""),
+                        _plot=SimpleNamespace(normalized=normalized))
+    prov = dist_fit_window._ModelPane.export_provenance(p)
+    assert prov["normalized"] is normalized
+    assert prov["n_excluded_by_range"] == 3
+    assert prov["user_peak_starts"] == [1.0, None, 2.0]
+    assert (prov["n_bins"], prov["range_lo"], prov["range_hi"]) == (20, 1.0, 9.0)
 
 
 # ── Histogram (c) ceilings ──────────────────────────────────────────────────────

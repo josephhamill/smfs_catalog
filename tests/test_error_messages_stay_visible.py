@@ -29,10 +29,8 @@ What is checked:
 (c) dashboard: a failed freshness check survives the worker status line;
 (d) decomposition and ROI windows: a failed profile lookup survives the
     curve redraw;
-(e) distribution fit window: a failure to load saved fits is shown in the
-    error or warning colour, never the success colour, and the next message
-    that is not a failure ("Saved", or a bootstrap note) is in the success
-    colour.
+(e) distribution fit window: both bootstrap notes ("No confidence
+    interval", "did not converge") reach the status label.
 """
 
 from __future__ import annotations
@@ -44,7 +42,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from smfs_catalog import crashlog, style
+from smfs_catalog import crashlog
 from smfs_catalog import dashboard_window as dash
 from smfs_catalog import decomposition_window as dw
 from smfs_catalog import dist_fit_window as dfw
@@ -311,67 +309,7 @@ def test_display_roi_owner_failure_clears_when_lookup_next_succeeds(monkeypatch)
     assert not _failure_visible(p), p.shown()
 
 
-# -- dist_fit_window._save_status colour --------------------------------------
-
-class _StyledLabel(_Label):
-    def __init__(self):
-        super().__init__()
-        self.qss = style.qss_text(style.TEXT_GOOD, size_px=10)   # as built
-
-    def setStyleSheet(self, qss):
-        self.qss = qss
-
-
-class _Btn:
-    def setEnabled(self, _v): pass
-
-
-def _colour_in(qss: str, colour: str) -> bool:
-    return colour.lower() in qss.lower()
-
-
-def _fit_probe():
-    lbl = _StyledLabel()
-    f = {"param_labels": ["mu"], "popt": [1.0], "perr": [0.1], "ci_lo": [0.8],
-         "ci_hi": [1.2], "gof": {"R2": 0.9}, "n_bins": 10, "range_lo": 0.0,
-         "range_hi": 1.0, "range_is_auto": True, "n_excluded_by_range": 0,
-         "starts": [], "n_values": 50, "n_peaks": 1, "model_label": "G1"}
-    p = SimpleNamespace(
-        _save_status=lbl, _variable="v", _units="u",
-        _context=SimpleNamespace(db_path="x.db"),
-        _fit_history=[{"saved": False}], _last_fit=f,
-        _plot=SimpleNamespace(normalized=False), _save_btn=_Btn(),
-        _update_comparison_table=lambda: None)
-    return p, lbl
-
-
-def test_load_failure_text_is_not_in_the_success_colour(monkeypatch):
-    monkeypatch.setattr(dfw._db, "get_distribution_fits", _boom)
-    p, lbl = _fit_probe()
-    dfw._ModelPane._load_saved_fits(p)
-    assert lbl.text.endswith(FAILED), lbl.text
-    assert not _colour_in(lbl.qss, style.TEXT_GOOD), lbl.qss
-
-
-def test_load_failure_text_uses_the_error_or_warning_colour(monkeypatch):
-    monkeypatch.setattr(dfw._db, "get_distribution_fits", _boom)
-    p, lbl = _fit_probe()
-    dfw._ModelPane._load_saved_fits(p)
-    assert (_colour_in(lbl.qss, style.TEXT_BAD)
-            or _colour_in(lbl.qss, style.TEXT_WARNING)), lbl.qss
-
-
-def test_saved_message_is_in_the_success_colour_after_a_failure(monkeypatch):
-    monkeypatch.setattr(dfw._db, "get_distribution_fits", _boom)
-    monkeypatch.setattr(dfw._db, "save_distribution_fit", lambda *_a, **_k: None)
-    p, lbl = _fit_probe()
-    dfw._ModelPane._load_saved_fits(p)
-    dfw._ModelPane._save_fit(p)
-    assert lbl.text.startswith("Saved"), lbl.text
-    assert _colour_in(lbl.qss, style.TEXT_GOOD), lbl.qss
-    assert not _colour_in(lbl.qss, style.TEXT_BAD), lbl.qss
-    assert not _colour_in(lbl.qss, style.TEXT_WARNING), lbl.qss
-
+# -- dist_fit_window bootstrap notes -------------------------------------------
 
 class _Prog:
     cancelled = False
@@ -381,25 +319,15 @@ class _Prog:
     def close(self): pass
 
 
-def _bootstrap_probe(monkeypatch, boot):
-    monkeypatch.setattr(dfw, "CancelableProgress", _Prog)
-    monkeypatch.setattr(dfw, "bootstrap_fit_ci", lambda *_a, **_k: boot)
-    monkeypatch.setattr(dfw._db, "get_distribution_fits", _boom)
-    p, lbl = _fit_probe()
-    p._plot = SimpleNamespace(edges=None, normalized=False)
-    dfw._ModelPane._load_saved_fits(p)
-    assert _colour_in(lbl.qss, style.TEXT_BAD), "precondition: failure is red"
-    return p, lbl
-
-
 @pytest.mark.parametrize("boot,expected", [
     (None, "No confidence interval"),
     (SimpleNamespace(n_failed=3, n_draws=10, n_ok=7), "did not converge"),
 ], ids=["no-interval", "some-did-not-converge"])
-def test_non_failure_message_after_a_load_failure_is_in_the_success_colour(
-        monkeypatch, boot, expected):
-    p, lbl = _bootstrap_probe(monkeypatch, boot)
+def test_both_bootstrap_notes_reach_the_status_label(monkeypatch, boot, expected):
+    monkeypatch.setattr(dfw, "CancelableProgress", _Prog)
+    monkeypatch.setattr(dfw, "bootstrap_fit_ci", lambda *_a, **_k: boot)
+    lbl = _Label()
+    p = SimpleNamespace(_status_label=lbl,
+                        _plot=SimpleNamespace(edges=None, normalized=False))
     dfw._ModelPane._run_bootstrap(p, [], [], [], [], [])
     assert expected in lbl.text, lbl.text
-    assert _colour_in(lbl.qss, style.TEXT_GOOD), lbl.qss
-    assert not _colour_in(lbl.qss, style.TEXT_BAD), lbl.qss

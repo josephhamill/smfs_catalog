@@ -209,8 +209,9 @@ removing and moving them.**
   miss or double files beyond the first 800.
 - **C17** `test_event_histogram_storage.py`: stored 2DH counts could come back
   changed, so every 2DH built from them would be wrong.
-- **C18** `test_fit_records.py`: a saved fit could lose fields or come back
-  changed.
+- **C18** `test_fits_are_not_stored.py`: a fit window could store a fit or
+  load an old one back, so fits from another population would look
+  comparable.
 
 **D. Criteria and settings: who decides which settings are in force, and the
 values you type.**

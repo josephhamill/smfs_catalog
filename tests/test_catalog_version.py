@@ -20,8 +20,9 @@ What is checked:
     number are refused; every version has its upgrade step; the layout matches
     the one recorded for the version;
 (b) a newer catalog is refused unchanged; a current one opens unchanged; an
-    unnumbered one gets every step and ends in the current layout; a step that
-    fails at its end leaves the catalog as it was;
+    unnumbered one gets every step and ends in the current layout; a version 1
+    catalog loses its two fit tables and keeps the rest; a step that fails at
+    its end leaves the catalog as it was;
 (c) the backup is a complete copy in one file that replaces the previous
     backup, reports its progress, and when cancelled keeps the previous backup
     and leaves no partial file;
@@ -78,7 +79,40 @@ BUILT_V130 = os.path.expanduser("~/.local/share/smfs_catalog/test_v1.3.0.db")
 # columns.  When the layout changes, the layout test fails: raise
 # db.CATALOG_VERSION, add the step that carries the version before it, and
 # record the new fingerprint here.
-LAYOUT = {1: "1b441cda936a3478ae5b30846ae353daef1a2ee7853a6a7165c0e376d6951de4"}
+LAYOUT = {1: "1b441cda936a3478ae5b30846ae353daef1a2ee7853a6a7165c0e376d6951de4",
+          2: "b59acbdf315851aff4fc226349d7c15ce395ce35a340c2b91e036a677a96e959"}
+
+# The two tables version 1 had and version 2 drops, as version 1 made them.
+_V1_FIT_TABLES = (
+    """CREATE TABLE IF NOT EXISTS distribution_fits (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        variable        TEXT    NOT NULL,
+        units           TEXT    NOT NULL DEFAULT '',
+        n_values        INTEGER NOT NULL,
+        n_peaks         INTEGER NOT NULL,
+        model_label     TEXT    NOT NULL,
+        params_json     TEXT    NOT NULL,
+        gof_json        TEXT    NOT NULL,
+        fit_config_json TEXT    NOT NULL DEFAULT '{}',
+        created_at      TEXT    NOT NULL,
+        experimentalist TEXT    NOT NULL DEFAULT ''
+    )""",
+    """CREATE TABLE IF NOT EXISTS gmm_fits (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        x_variable      TEXT    NOT NULL,
+        y_variable      TEXT    NOT NULL,
+        n_values        INTEGER NOT NULL,
+        k_components    INTEGER NOT NULL,
+        cov_type        TEXT    NOT NULL,
+        means_json      TEXT    NOT NULL,
+        covs_json       TEXT    NOT NULL,
+        weights_json    TEXT    NOT NULL,
+        gof_json        TEXT    NOT NULL,
+        fit_config_json TEXT    NOT NULL DEFAULT '{}',
+        created_at      TEXT    NOT NULL,
+        experimentalist TEXT    NOT NULL DEFAULT ''
+    )""",
+)
 
 
 def _digest(path):
@@ -230,6 +264,29 @@ def test_an_unnumbered_catalog_gets_every_step(tmp_path):
     db.initialise(path)
     assert _layout(path) == fresh
     assert _version(path) == db.CATALOG_VERSION
+
+
+def test_a_version_1_catalog_loses_its_fit_tables_and_keeps_the_rest(tmp_path):
+    fresh = _layout(_new(tmp_path, "fresh.db"))
+    path = _new(tmp_path, "v1.db")
+    con = sqlite3.connect(path)
+    with con:
+        for statement in _V1_FIT_TABLES:
+            con.execute(statement)
+        con.execute(
+            "INSERT INTO distribution_fits (variable, n_values, n_peaks, "
+            "model_label, params_json, gof_json, created_at) "
+            "VALUES ('v', 10, 1, 'G1', '[]', '{}', 'x')")
+    con.close()
+    assert _fingerprint(_layout(path)) == LAYOUT[1]
+    _set_version(path, 1)
+
+    db.initialise(path)
+    assert db.CATALOG_VERSION == 2
+    assert _version(path) == db.CATALOG_VERSION
+    assert _layout(path) == fresh
+    assert "distribution_fits" not in _layout(path)
+    assert "gmm_fits" not in _layout(path)
 
 
 def test_an_interrupted_step_leaves_the_catalog_as_it_was(tmp_path, monkeypatch):
