@@ -118,11 +118,6 @@ _QUEUE_DERIVED = [(k, _vars.labelled(k)) for k in _QUEUE_DERIVED_KEYS]
 _ETA_COST_SAMPLES = 200
 _ETA_MAX_SAMPLE_S = 60.0
 
-_FRESHNESS_LABEL = {
-    "fresh": "up to date",
-    "stale": "stale params",
-    "new":   "not analysed",
-}
 _QUEUE_COLUMNS_FIXED = [
     ("filename", "Filename"),
     ("status",   "Status"),
@@ -1485,7 +1480,7 @@ class DashboardWindow(QMainWindow):
             return "running"
         if status and status.startswith("error: "):
             return "error"
-        return _FRESHNESS_LABEL.get(self._freshness.get(int(file_id)), "not analysed")
+        return _db.FRESHNESS_LABEL.get(self._freshness.get(int(file_id)), "not analysed")
 
     def _set_status_cell(self, row: int, file_id: int, status: str | None) -> None:
         """Status cell: what this row NEEDS, plus whether it has been visited."""
@@ -1527,7 +1522,7 @@ class DashboardWindow(QMainWindow):
             k = self._freshness.get(fid)
             if k in counts:
                 counts[k] += 1
-        parts = [f"{counts[k]:,} {_FRESHNESS_LABEL[k]}"
+        parts = [f"{counts[k]:,} {_db.FRESHNESS_LABEL[k]}"
                  for k in _db.QUEUE_FRESHNESS if counts[k]]
         return "  ·  ".join(parts)
 
