@@ -47,7 +47,8 @@ pressing Apply, changes nothing.
   with no own fit of their own. Traces whose file has no instrument value keep
   their own fit, and the window says how many. Revert with the first method.
 - **Hollow points.** A point is hollow when its fit was made under earlier fit
-  settings (the offset or window set in the window or the curve view). Hollow
+  settings (the offset or window set in the window or the curve view, where
+  dragging the pink invOLS band sets them too). Hollow
   points are left out of the readout and of Apply until the queue visits the
   trace again.
 - **Stale-settings warning.** Shown when an earlier apply used fit settings
