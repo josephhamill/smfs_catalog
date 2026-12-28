@@ -16,7 +16,8 @@ showing that data, cannot be made small enough for a laptop screen
 (laptop_screen.py, the screen test_window_sizing.py holds the other windows
 to).  That check runs at the text size drawn here, and on Linux again with
 all text 2.25 times as wide, as Windows draws it.  The InvOLS window is also
-held to open no larger than the screen allows or it needs.  The FFT window is
+held to open no larger than the screen allows or it needs, and to stay no taller
+than the screen with a mean chosen, a box drawn and its longest texts showing.  The FFT window is
 left out on purpose: the owner calls it vestigial.
 
 The catalog is made once for the whole file, by the app's own code.  Six files
@@ -42,7 +43,7 @@ from PyQt6.QtWidgets import (
 
 import curve_factory as cf
 import laptop_screen
-from smfs_catalog import curve_analysis, db, qt_utils, quantities, roi_pipeline, style, variables
+from smfs_catalog import curve_analysis, db, invols_window, qt_utils, quantities, roi_pipeline, style, variables
 
 # one file per variant, in this order, and its measured date: three files on each date
 VARIANT_ORDER = ["one_rupture", "two_rupture", "noisy_two_rupture",
@@ -462,6 +463,79 @@ def test_the_invols_window_opens_no_larger_than_the_screen_allows_or_it_needs(
             f"wide), but the screen allows {allowed[axis]} px and it needs only "
             f"{needed[axis]} px at its minimum, so it opens {label}er than both "
             f"and its bottom can land below a laptop screen.")
+
+
+@pytest.mark.parametrize("method", ["all", "box"])
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+def test_the_invols_window_in_its_tallest_state_still_fits_a_laptop_screen(
+        scale, method, analysed, curve_files, catalog):
+    """The readout under the method choices, the stale-settings warning, the
+    notes and the status line are word-wrapped labels whose heights the window
+    adds to its minimum height.  With a mean chosen, a box drawn and the longest
+    texts showing, the window must still be no taller than a laptop screen
+    (frame included, as the other height checks count it) and keep its Apply
+    row inside; if the minimum rises past the screen, Apply lands below it and
+    you cannot reach it."""
+    with laptop_screen.text_scaled(scale):
+        window = _build("InvolsWindow", analysed, catalog)
+        try:
+            window.set_method(method)
+            window._plot.commit_box(-1e9, 1e9, -1e9, 1e9)
+            window._stale_label.setText(invols_window._stale_group_text(range(1, 7)))
+            window._no_instrument_label.setText(
+                invols_window._no_instrument_text(99))
+            window._no_time_label.setText(invols_window._no_time_text(99))
+            window._show_status("Applied 123.456 nm/V to 99 traces. " * 2)
+            window.show()
+            QApplication.processEvents()
+            frame = window.frameGeometry().height() - window.height()
+            hint = window.minimumSizeHint().height()
+            window.resize(window.width(), hint)
+            QApplication.processEvents()
+            apply_bottom = window._apply_button.mapTo(
+                window, window._apply_button.rect().bottomLeft()).y()
+            readout_lines = window._readout_label.height() // max(
+                1, window._readout_label.fontMetrics().lineSpacing())
+        finally:
+            window.close()
+    print(f"InvolsWindow {method}: minimum height {hint} + frame {frame}, "
+          f"Apply bottom {apply_bottom}, readout about {readout_lines} lines")
+    assert hint + frame <= laptop_screen.MAX_HEIGHT, (
+        f"InvolsWindow needs {hint + frame} px of height at its minimum with the "
+        f"method '{method}' chosen and its longest texts showing (text {scale} "
+        f"times as wide), more than a {laptop_screen.MAX_HEIGHT} px laptop screen.")
+    assert apply_bottom + frame <= laptop_screen.MAX_HEIGHT, (
+        f"InvolsWindow's Apply button ends {apply_bottom + frame} px down with the "
+        f"method '{method}' chosen (text {scale} times as wide), below a "
+        f"{laptop_screen.MAX_HEIGHT} px laptop screen.")
+
+
+def test_the_invols_window_settles_to_its_real_minimum_when_layout_changes_are_pending(
+        analysed, curve_files, catalog):
+    """The window settles its height once, after it is first shown.  If layout
+    changes are still waiting to be processed at that moment, the minimum height
+    it reads is stale and it stops there for good; the waiting changes then
+    leave it taller than it asked for or needs, with its bottom and Apply button
+    pushed down the screen.  Afterwards its height must be the one it asked for,
+    or what it really needs if that is more."""
+    window = _build("InvolsWindow", analysed, catalog)
+    try:
+        _shown(window)
+        QApplication.processEvents()
+        asked = window._opening_height
+        window._status_label.setText("a long status line " * 400)
+        QApplication.processEvents()
+        window._status_label.setText("")
+        window._settle_height()
+        QApplication.processEvents()
+        needed = window.minimumSizeHint().height()
+        height = window.height()
+    finally:
+        window.close()
+    print(f"InvolsWindow settles at {height} px; asked {asked}, needs {needed}")
+    assert height == max(asked, needed), (
+        f"InvolsWindow is {height} px tall after it settles, but it asked for "
+        f"{asked} px and needs {needed} px, so it should be {max(asked, needed)} px.")
 
 
 @pytest.mark.parametrize("scale", [1, laptop_screen.WINDOWS_TEXT_SCALE])

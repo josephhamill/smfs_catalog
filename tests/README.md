@@ -280,7 +280,10 @@ values you type.**
   and Variable windows must also fit at 2.25 times as wide, draw nothing over
   or clipped, and keep their buttons at the same x when a file name or a
   readout changes; the InvOLS window must open no larger than the screen
-  allows or it needs, so its bottom never lands below a laptop screen.
+  allows or it needs, so its bottom never lands below a laptop screen; with a
+  mean chosen, a box drawn and its longest texts showing it must stay no taller
+  than the screen, and it must settle to its real minimum height when layout
+  changes are pending as it is first shown.
 - **E2** `test_rawcurve_window.py`: the curve viewer could show the wrong
   curve, hide its errors, or draw held curves as empty plots.
 - **E3** `test_class_lineplot_window.py`: the non-events window could show the
