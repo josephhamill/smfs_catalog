@@ -135,14 +135,14 @@ def test_a_retried_upgrade_keeps_the_backup_of_the_original(tmp_path, monkeypatc
 
 # ── c. The paths that work still work ─────────────────────────────────────────
 
-def test_a_version_0_catalog_reaches_version_2(tmp_path):
+def test_a_version_0_catalog_reaches_version_3(tmp_path):
     path = _version0(tmp_path)
     fresh_path = str(tmp_path / "fresh.db")
     db.initialise(fresh_path)
 
     db.initialise(path)
 
-    assert _version(path) == 2
+    assert _version(path) == 3
     assert _columns(path) == _columns(fresh_path)
     assert synth.fetch(path, "SELECT path, inv_ols_nm_v FROM files") == [
         ("/v0/a.ibw", 199.14)]
@@ -173,11 +173,11 @@ def test_a_file_pointing_at_a_watched_directory_survives_the_upgrade(tmp_path):
     assert synth.fetch(path, "PRAGMA foreign_key_check") == []
 
 
-def test_a_version_1_catalog_still_upgrades_to_version_2(tmp_path):
+def test_a_version_1_catalog_still_upgrades_to_version_3(tmp_path):
     path = str(tmp_path / "v1.db")
     catalog_v1.build_v1(path)
     db.initialise(path)
-    assert _version(path) == 2
+    assert _version(path) == 3
     assert {"invols_groups", "invols_group_members",
             "invols_assignments"} <= set(_columns(path))
 
@@ -190,4 +190,4 @@ def test_a_catalog_that_fails_in_step_2_can_be_upgraded_afterwards(
         with pytest.raises(RuntimeError):
             db.initialise(path)
     db.initialise(path)
-    assert _version(path) == 2
+    assert _version(path) == 3

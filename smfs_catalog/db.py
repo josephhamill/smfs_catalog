@@ -29,7 +29,6 @@ from .analysis_params import (
     AnalysisParams,
 )
 from .file_filter import FileFilter
-from .fit_records import DistFitRecord, GmmFitRecord
 from .invols_stats import (
     TRANSFORM_KEY, cache_key, ensemble_divisor, own_transform_nm_v,
     resolve_divisor, usable_instrument,
@@ -127,7 +126,7 @@ def _borrowed(conn, db_path, *, commit=False):
 # Changing the layout raises this by one and adds the step in _UPGRADES that
 # carries a catalog from the number before; tests/test_catalog_version.py fails
 # when the layout changes and this does not.
-CATALOG_VERSION = 2
+CATALOG_VERSION = 3
 
 
 class CatalogTooNew(RuntimeError):
@@ -368,6 +367,12 @@ def _upgrade_to_1(conn: sqlite3.Connection) -> None:
     )
 
 
+def _upgrade_to_2(conn: sqlite3.Connection) -> None:
+    """Version 1 to 2: fits are no longer stored, so the two tables that held them go."""
+    conn.execute("DROP TABLE IF EXISTS distribution_fits")
+    conn.execute("DROP TABLE IF EXISTS gmm_fits")
+
+
 _INVOLS_TABLES_SQL: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS invols_groups (
@@ -398,8 +403,8 @@ _INVOLS_TABLES_SQL: tuple[str, ...] = (
 )
 
 
-def _upgrade_to_2(conn: sqlite3.Connection) -> None:
-    """Version 1 to 2: the invOLS ensemble tables, and each trace's own
+def _upgrade_to_3(conn: sqlite3.Connection) -> None:
+    """Version 2 to 3: the invOLS ensemble tables, and each trace's own
     Transform InvOLS derived from the slope and instrument value already stored.
     """
     for statement in _INVOLS_TABLES_SQL:
@@ -424,7 +429,7 @@ def _upgrade_to_2(conn: sqlite3.Connection) -> None:
 
 # Step n carries a catalog from version n - 1 to version n.  Each takes the
 # connection _run_steps holds its transaction on, and commits nothing itself.
-_UPGRADES = {1: _upgrade_to_1, 2: _upgrade_to_2}
+_UPGRADES = {1: _upgrade_to_1, 2: _upgrade_to_2, 3: _upgrade_to_3}
 
 
 def _run_steps(db_path: str, first: int, last: int) -> None:
@@ -624,40 +629,6 @@ def initialise(db_path: str = DEFAULT_DB_PATH) -> None:
                 payload_json TEXT    NOT NULL,
                 computed_at  TEXT    NOT NULL,
                 PRIMARY KEY (file_id, params_json)
-            )
-        """)
-
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS distribution_fits (
-                id              INTEGER PRIMARY KEY AUTOINCREMENT,
-                variable        TEXT    NOT NULL,
-                units           TEXT    NOT NULL DEFAULT '',
-                n_values        INTEGER NOT NULL,
-                n_peaks         INTEGER NOT NULL,
-                model_label     TEXT    NOT NULL,
-                params_json     TEXT    NOT NULL,
-                gof_json        TEXT    NOT NULL,
-                fit_config_json TEXT    NOT NULL DEFAULT '{}',
-                created_at      TEXT    NOT NULL,
-                experimentalist TEXT    NOT NULL DEFAULT ''
-            )
-        """)
-
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS gmm_fits (
-                id              INTEGER PRIMARY KEY AUTOINCREMENT,
-                x_variable      TEXT    NOT NULL,
-                y_variable      TEXT    NOT NULL,
-                n_values        INTEGER NOT NULL,
-                k_components    INTEGER NOT NULL,
-                cov_type        TEXT    NOT NULL,
-                means_json      TEXT    NOT NULL,
-                covs_json       TEXT    NOT NULL,
-                weights_json    TEXT    NOT NULL,
-                gof_json        TEXT    NOT NULL,
-                fit_config_json TEXT    NOT NULL DEFAULT '{}',
-                created_at      TEXT    NOT NULL,
-                experimentalist TEXT    NOT NULL DEFAULT ''
             )
         """)
 
@@ -2655,75 +2626,6 @@ def merge_experimentalist_profile(
                 updated_at  = excluded.updated_at
         """, (experimentalist, json.dumps(updates), _now()))
     conn.close()
-
-
-def save_distribution_fit(
-    record:  DistFitRecord,
-    db_path: str = DEFAULT_DB_PATH,
-) -> None:
-    """Insert one committed distribution fit."""
-    conn = get_connection(db_path)
-    with conn:
-        conn.execute("""
-            INSERT INTO distribution_fits
-                (variable, units, n_values, n_peaks, model_label,
-                 params_json, gof_json, fit_config_json, created_at, experimentalist)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (record.variable, record.units, record.n_values, record.n_peaks,
-              record.model_label, record.params_json, record.gof_json,
-              record.fit_config_json, _now(), record.experimentalist))
-    conn.close()
-
-
-def get_distribution_fits(
-    variable: str,
-    db_path:  str = DEFAULT_DB_PATH,
-) -> list[sqlite3.Row]:
-    """Return all saved fits for a variable, newest first."""
-    conn = get_connection(db_path)
-    rows = conn.execute("""
-        SELECT * FROM distribution_fits
-        WHERE variable = ?
-        ORDER BY created_at DESC
-    """, (variable,)).fetchall()
-    conn.close()
-    return rows
-
-
-def save_gmm_fit(
-    record:  GmmFitRecord,
-    db_path: str = DEFAULT_DB_PATH,
-) -> None:
-    """Insert one committed 2D GMM fit."""
-    conn = get_connection(db_path)
-    with conn:
-        conn.execute("""
-            INSERT INTO gmm_fits
-                (x_variable, y_variable, n_values, k_components, cov_type,
-                 means_json, covs_json, weights_json, gof_json,
-                 fit_config_json, created_at, experimentalist)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (record.x_variable, record.y_variable, record.n_values,
-              record.k_components, record.cov_type, record.means_json,
-              record.covs_json, record.weights_json, record.gof_json,
-              record.fit_config_json, _now(), record.experimentalist))
-    conn.close()
-
-
-def get_gmm_fits(
-    x_variable: str,
-    y_variable: str,
-    db_path:    str = DEFAULT_DB_PATH,
-) -> list[sqlite3.Row]:
-    """Return all saved GMM fits for the given variable pair, newest first."""
-    conn = get_connection(db_path)
-    rows = conn.execute("""
-        SELECT * FROM gmm_fits
-        WHERE x_variable = ? AND y_variable = ?
-        ORDER BY created_at DESC
-    """, (x_variable, y_variable)).fetchall()
-    conn.close()
-    return rows
 
 
 EVENT_VERDICTS = ("event", "non_event", "unavailable", "unusable")

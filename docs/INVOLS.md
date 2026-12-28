@@ -100,7 +100,7 @@ check for it.
 
 ## Upgrading an existing catalog
 
-This feature moves the catalog from version 1 to version 2. On opening an
+This feature moves the catalog from version 2 to version 3. On opening an
 older catalog, the app first makes a backup, then runs every upgrade step as
 one transaction, so a failure leaves the catalog as it was. Older builds
-refuse a version 2 catalog.
+refuse a version 3 catalog.

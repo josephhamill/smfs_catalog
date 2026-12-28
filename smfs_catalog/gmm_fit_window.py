@@ -15,13 +15,12 @@
 #
 # Left pane  : scatter plot with radius-1/radius-2 covariance contours.
 # Right pane : model builder (K + covariance type) + fit results table +
-#              model comparison table (AICc, BIC) + DB save.
+#              model comparison table (AICc, BIC) + export.
 #
 # Backend: sklearn.mixture.GaussianMixture with n_init restarts for robustness.
 
 from __future__ import annotations
 
-import json
 import warnings
 from dataclasses import replace
 
@@ -52,8 +51,6 @@ from PyQt6.QtWidgets import (
 )
 
 from . import style
-from . import db as _db
-from .fit_records import GmmFitRecord
 from . import quantities as _quant
 from . import export_utils as _export
 from . import variables as _vars
@@ -179,7 +176,7 @@ class _ScatterPane(QWidget):
 # ── Model pane ────────────────────────────────────────────────────────────────
 
 class _ModelPane(QWidget):
-    """K + covariance type selector, fit results, model comparison, and DB save."""
+    """K + covariance type selector, fit results, model comparison, and export."""
 
     def __init__(
         self,
@@ -267,13 +264,6 @@ class _ModelPane(QWidget):
         rl.addWidget(self._stats_box)
 
         btn_row = QHBoxLayout()
-        self._save_btn = QPushButton("Save fit to DB")
-        self._save_btn.setEnabled(False)
-        self._save_btn.setToolTip("Save current fit result to the catalog database.")
-        self._save_btn.clicked.connect(self._save_fit)
-        btn_row.addWidget(self._save_btn)
-        # Save persists the model in the catalog; Export writes a portable
-        # component table, assigned point cloud, and manifest.
         self._export_btn = QPushButton("Export…")
         self._export_btn.setEnabled(False)
         self._export_btn.setToolTip(
@@ -283,9 +273,6 @@ class _ModelPane(QWidget):
         )
         self._export_btn.clicked.connect(self._export_fit)
         btn_row.addWidget(self._export_btn)
-        self._save_status = QLabel("")
-        self._save_status.setStyleSheet(style.qss_text(style.TEXT_GOOD, size_px=10))
-        btn_row.addWidget(self._save_status)
         btn_row.addStretch()
         rl.addLayout(btn_row)
         lay.addWidget(rg)
@@ -319,9 +306,7 @@ class _ModelPane(QWidget):
         cl.addWidget(self._cmp_tbl)
 
         clr_btn = QPushButton("Clear session history")
-        clr_btn.setToolTip(
-            "Remove unsaved fits from this window's comparison table."
-        )
+        clr_btn.setToolTip("Remove this window's fits from the comparison table.")
         clr_btn.clicked.connect(self._clear_session_history)
         cl.addWidget(clr_btn)
         lay.addWidget(cg, 1)
@@ -395,8 +380,7 @@ class _ModelPane(QWidget):
         self._scatter.show_fit(gm)
         self._update_params_table(gm, cov_lbl)
         self._update_stats_box(gof, k, n_params, n, cov_lbl, converged)
-        self._record_fit(model_label, k, cov_lbl, n_params, n, gof, saved=False)
-        self._save_status.setText("")
+        self._record_fit(model_label, k, cov_lbl, n_params, n, gof)
 
         self._last_fit = {
             "model_label":    model_label,
@@ -413,7 +397,6 @@ class _ModelPane(QWidget):
         self._last_fit["covs"] = [
             get_component_cov(gm, k_).tolist() for k_ in range(k)
         ]
-        self._save_btn.setEnabled(True)
         self._export_btn.setEnabled(True)
 
     # ── Results display ───────────────────────────────────────────────────────
@@ -484,7 +467,6 @@ class _ModelPane(QWidget):
         n_params:    int,
         n:           int,
         gof:         dict,
-        saved:       bool,
     ) -> None:
         self._fit_history.append({
             "model":    model_label,
@@ -494,7 +476,6 @@ class _ModelPane(QWidget):
             "n":        n,
             "AICc":     gof["AICc"],
             "BIC":      gof["BIC"],
-            "saved":    saved,
         })
         self._update_comparison_table()
 
@@ -512,7 +493,7 @@ class _ModelPane(QWidget):
             d_aicc  = entry["AICc"] - best_aicc
             d_bic   = entry["BIC"]  - best_bic
             is_best = np.isfinite(d_aicc) and d_aicc < 1e-9
-            is_last = r == len(h) - 1 and not entry["saved"]
+            is_last = r == len(h) - 1
             vals    = [
                 str(entry["k"]),
                 str(entry["cov"]),
@@ -528,19 +509,17 @@ class _ModelPane(QWidget):
             for c, text in enumerate(vals):
                 item = QTableWidgetItem(text)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                if entry["saved"]:
-                    item.setBackground(QColor(style.TABLE_TINT_SAVED))
-                elif is_best:
+                if is_best:
                     item.setBackground(QColor(style.TABLE_TINT_BEST))
                 elif is_last:
                     item.setBackground(QColor(style.TABLE_TINT_RECENT))
                 self._cmp_tbl.setItem(r, c, item)
 
     def _clear_session_history(self) -> None:
-        self._fit_history = [e for e in self._fit_history if e["saved"]]
+        self._fit_history = []
         self._update_comparison_table()
 
-    # ── DB save ───────────────────────────────────────────────────────────────
+    # ── Export ───────────────────────────────────────────────────────────────
 
     def export_provenance(self) -> dict:
         """This fit's settings, for an export manifest — same protocol method
@@ -616,39 +595,6 @@ class _ModelPane(QWidget):
             g.table("_points.csv", header, prows)
 
         QMessageBox.information(self, "Export fit", g.message())
-
-    def _save_fit(self) -> None:
-        if not self._last_fit:
-            return
-        f = self._last_fit
-        try:
-            _db.save_gmm_fit(
-                GmmFitRecord(
-                    x_variable=self._axes.x_label,
-                    y_variable=self._axes.y_label,
-                    n_values=f["n_values"],
-                    k_components=f["k_components"],
-                    cov_type=f["cov_label"],
-                    means_json=json.dumps(f["means"]),
-                    covs_json=json.dumps(f["covs"]),
-                    weights_json=json.dumps(f["weights"]),
-                    gof_json=json.dumps(json_safe_statistics(f["gof"]),
-                                        allow_nan=False),
-                    fit_config_json=json.dumps({"n_init": _N_INIT}),
-                ),
-                self._context.db_path,
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, "Save failed", str(exc))
-            return
-
-        for entry in reversed(self._fit_history):
-            if not entry["saved"]:
-                entry["saved"] = True
-                break
-        self._update_comparison_table()
-        self._save_btn.setEnabled(False)
-        self._save_status.setText("Saved ✔")
 
 
 # ── Main window ───────────────────────────────────────────────────────────────

@@ -16,13 +16,10 @@
 #
 # Sandbox: add/remove peak components, re-fit freely.
 # Model comparison table is quantitative (AICc, BIC) — not visual.
-# Prior saved fits for this variable are loaded from DB at open time so the
-# comparison table is pre-populated with historical context.
-# "Save fit" commits the current result to the distribution_fits DB table.
+# Nothing is stored: a fit is kept only through Export….
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 
 import numpy as np
@@ -58,8 +55,6 @@ from PyQt6.QtWidgets import (
 )
 
 from . import style
-from . import db as _db
-from .fit_records import DistFitRecord
 from . import histogram_binning as _hb
 from . import quantities as _quant
 from . import export_utils as _export
@@ -70,9 +65,8 @@ from .dist_fit_core import (
     make_composite, sort_components_by_centre, at_bound_flags,
     flatten_constraints,
 )
-from . import dist_fit_core as _dfc
 from .plot_context import FitContext
-from .qt_utils import CancelableProgress, set_plot_title, set_si_label, fit_on_screen, report_handled, signals_blocked
+from .qt_utils import CancelableProgress, set_plot_title, set_si_label, fit_on_screen, signals_blocked
 
 
 PEAK_COLORS = list(style.SERIES_LABELED)
@@ -648,31 +642,9 @@ class _PlotPane(QWidget):
 
 # ── Model pane ────────────────────────────────────────────────────────────────
 
-def _set_save_status(label, text: str, colour: str = style.TEXT_GOOD) -> None:
-    label.setStyleSheet(style.qss_text(colour, size_px=10))
-    label.setText(text)
-
-
-def _fit_config_json(f: dict, normalized) -> str:
-    return json.dumps({
-        "n_bins": f["n_bins"],
-        "normalized": normalized,
-        "range_lo": f["range_lo"],
-        "range_hi": f["range_hi"],
-        "range_is_auto": f["range_is_auto"],
-        "n_excluded_by_range": f["n_excluded_by_range"],
-        "user_peak_starts": f["starts"],
-        "user_param_bounds": [None if lim is None else list(lim)
-                              for lim in (f.get("user_bounds") or [])],
-        "constrained": bool(f.get("constrained", False)),
-        "at_user_bound": list(f.get("at_user_bound") or []),
-    })
-
-
 class _ModelPane(QWidget):
     """
-    Model builder, fit results, model comparison, and DB save.
-    Mirrors the standalone ModelPane but saves to the catalog DB.
+    Model builder, fit results, model comparison and export.
     """
 
     def __init__(
@@ -755,15 +727,6 @@ class _ModelPane(QWidget):
         rl.addWidget(self._stats_box)
 
         btn_row = QHBoxLayout()
-        self._save_btn = QPushButton("Save fit to DB")
-        self._save_btn.setEnabled(False)
-        self._save_btn.setToolTip("Save current fit result to the catalog database.")
-        self._save_btn.clicked.connect(self._save_fit)
-        btn_row.addWidget(self._save_btn)
-        # "Save fit to DB" keeps the result INSIDE the app (distribution_fits,
-        # read back by this window's comparison table). "Export…" gets it OUT,
-        # into the report/publication the fit was run for. Two different
-        # destinations; both are needed.
         self._export_btn = QPushButton("Export…")
         self._export_btn.setEnabled(False)
         self._export_btn.setToolTip(
@@ -773,9 +736,9 @@ class _ModelPane(QWidget):
         )
         self._export_btn.clicked.connect(self._export_fit)
         btn_row.addWidget(self._export_btn)
-        self._save_status = QLabel("")
-        self._save_status.setStyleSheet(style.qss_text(style.TEXT_GOOD, size_px=10))
-        btn_row.addWidget(self._save_status)
+        self._status = QLabel("")
+        self._status.setStyleSheet(style.qss_text(style.TEXT_GOOD, size_px=10))
+        btn_row.addWidget(self._status)
         btn_row.addStretch()
         rl.addLayout(btn_row)
         lay.addWidget(rg)
@@ -787,7 +750,7 @@ class _ModelPane(QWidget):
         guide = QLabel(
             "Lower AICc / BIC = better model.  "
             "ΔAIC > 2 meaningful, > 6 strong, > 10 decisive.  "
-            "★ = current session best.  ✔ = previously saved."
+            "★ = current session best."
         )
         guide.setWordWrap(True)
         guide.setStyleSheet(style.qss_text(size_px=10))
@@ -807,16 +770,10 @@ class _ModelPane(QWidget):
         cl.addWidget(self._cmp_tbl)
 
         clr_btn = QPushButton("Clear session history")
-        clr_btn.setToolTip(
-            "Remove unsaved session fits from the comparison table.\n"
-            "Previously saved fits are reloaded from the DB."
-        )
+        clr_btn.setToolTip("Remove this window's fits from the comparison table.")
         clr_btn.clicked.connect(self._clear_session_history)
         cl.addWidget(clr_btn)
         lay.addWidget(cg, 1)
-
-        # Pre-populate comparison table from DB
-        self._load_saved_fits()
 
     # ── Model builder ─────────────────────────────────────────────────────────
 
@@ -870,9 +827,8 @@ class _ModelPane(QWidget):
         self._stats_box.clear()
         self._params_tbl.setRowCount(0)
         self._last_fit = {}
-        self._save_btn.setEnabled(False)
         self._export_btn.setEnabled(False)
-        _set_save_status(self._save_status, "")
+        self._status.setText("")
 
     # ── Fitting ───────────────────────────────────────────────────────────────
 
@@ -900,13 +856,11 @@ class _ModelPane(QWidget):
             prog.close()
 
         if boot is None:
-            _set_save_status(
-                self._save_status,
+            self._status.setText(
                 "No confidence interval — too few resamples converged."
                 if not prog.cancelled else "Confidence interval cancelled.")
         elif boot.n_failed:
-            _set_save_status(
-                self._save_status,
+            self._status.setText(
                 f"{boot.n_failed} of {boot.n_draws} resamples did not converge; "
                 f"interval from the {boot.n_ok} that did.")
         return boot
@@ -1062,8 +1016,8 @@ class _ModelPane(QWidget):
         self._update_table(components, popt, perr, ci_lo, ci_hi, colors, boot,
                            starts, user_bounds, at_user_bound, constrained)
         self._update_stats(gof)
-        self._record_fit(model_label, len(data), gof, saved=False)
-        _set_save_status(self._save_status, "")
+        self._record_fit(model_label, len(data), gof)
+        self._status.setText("")
 
         param_labels = [
             f"{labels[i]}/{comp.param_names[j]}"
@@ -1120,7 +1074,6 @@ class _ModelPane(QWidget):
             "ci_band":            ci_band,
             "boot":               boot,
         }
-        self._save_btn.setEnabled(True)
         self._export_btn.setEnabled(True)
 
     # ── Results display ───────────────────────────────────────────────────────
@@ -1306,9 +1259,7 @@ class _ModelPane(QWidget):
             "  Use both AICc and BIC — agreement = robust conclusion",
             "",
             "Computed from the per-sample log-likelihood, so these are on the",
-            "same scale as the 2-D GMM window's. Legacy fits used a",
-            "bin-count basis and do not compare — the",
-            "comparison table marks them.",
+            "same scale as the 2-D GMM window's.",
             "Note the PARAMETERS are still estimated by least squares on the",
             "bins; only the reported statistic is per-sample.",
         ]
@@ -1316,8 +1267,7 @@ class _ModelPane(QWidget):
 
     # ── Comparison table ──────────────────────────────────────────────────────
 
-    def _record_fit(self, model_label: str, n_values: int,
-                    gof: dict, saved: bool = False):
+    def _record_fit(self, model_label: str, n_values: int, gof: dict):
         self._fit_history.append({
             "model":   model_label,
             "k":       gof["k (for IC)"],
@@ -1325,9 +1275,6 @@ class _ModelPane(QWidget):
             "R²":      gof["R²"],
             "AICc":    gof["AICc"],
             "BIC":     gof["BIC"],
-            # Which method made this AICc — see _update_comparison_table.
-            "ic_basis": gof.get("ic_basis", _dfc.IC_BASIS_LEGACY),
-            "saved":   saved,
         })
         self._update_comparison_table()
 
@@ -1336,36 +1283,19 @@ class _ModelPane(QWidget):
         if not h:
             self._cmp_tbl.setRowCount(0)
             return
-        # Only rows computed on the current information-criterion basis may be
-        # ranked against each other. Legacy fits use a Gaussian-SSE surrogate
-        # over bin heights; the current basis uses per-sample likelihood, so
-        # the two live on entirely different scales.  Ranking them together
-        # would put the green "best" tint on whichever scale happens to run
-        # smaller — a wrong conclusion, drawn silently, in the one table whose
-        # whole job is choosing a model.  Old rows are still SHOWN: they are a
-        # record of a fit that really happened, and deleting them would be
-        # discarding the user's own work.  They just do not compete, and say so.
-        current = [x for x in h if x.get("ic_basis") == _dfc.IC_BASIS]
-        best_aicc = min((x["AICc"] for x in current), default=float("nan"))
-        best_bic  = min((x["BIC"]  for x in current), default=float("nan"))
+        best_aicc = min((x["AICc"] for x in h), default=float("nan"))
+        best_bic  = min((x["BIC"]  for x in h), default=float("nan"))
         self._cmp_tbl.setRowCount(len(h))
         for r, entry in enumerate(h):
-            comparable = entry.get("ic_basis") == _dfc.IC_BASIS
-            d_aicc  = entry["AICc"] - best_aicc if comparable else float("nan")
-            d_bic   = entry["BIC"]  - best_bic  if comparable else float("nan")
-            is_best = comparable and d_aicc < 1e-9
-            is_last = r == len(h) - 1 and not entry["saved"]
-            saved   = entry["saved"]
-            label   = ("✔ " if saved else "") + entry["model"]
-            if comparable:
-                aicc_txt = f"{entry['AICc']:.1f}"
-                d_aicc_txt = "★ best" if is_best      else f"+{d_aicc:.1f}"
-                d_bic_txt  = "★ best" if d_bic < 1e-9 else f"+{d_bic:.1f}"
-            else:
-                aicc_txt = f"{entry['AICc']:.1f} (old basis)"
-                d_aicc_txt = d_bic_txt = "not comparable"
+            d_aicc  = entry["AICc"] - best_aicc
+            d_bic   = entry["BIC"]  - best_bic
+            is_best = d_aicc < 1e-9
+            is_last = r == len(h) - 1
+            aicc_txt = f"{entry['AICc']:.1f}"
+            d_aicc_txt = "★ best" if is_best      else f"+{d_aicc:.1f}"
+            d_bic_txt  = "★ best" if d_bic < 1e-9 else f"+{d_bic:.1f}"
             vals = [
-                label,
+                entry["model"],
                 str(entry["k"]),
                 str(entry["n"]),
                 f"{entry['R²']:.3f}",
@@ -1376,44 +1306,18 @@ class _ModelPane(QWidget):
             for c, text in enumerate(vals):
                 item = QTableWidgetItem(text)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                if saved:
-                    item.setBackground(QColor(style.TABLE_TINT_SAVED))   # pale green — saved
-                elif is_best:
+                if is_best:
                     item.setBackground(QColor(style.TABLE_TINT_BEST))   # green — best AICc
                 elif is_last:
                     item.setBackground(QColor(style.TABLE_TINT_RECENT))   # yellow — most recent
                 self._cmp_tbl.setItem(r, c, item)
 
     def _clear_session_history(self):
-        """Keep only previously-saved fits; remove unsaved session entries."""
-        self._fit_history = [e for e in self._fit_history if e["saved"]]
+        """Empty the comparison table's history."""
+        self._fit_history = []
         self._update_comparison_table()
 
-    def _load_saved_fits(self):
-        """Pre-populate comparison table with fits saved to DB for this variable."""
-        try:
-            rows = _db.get_distribution_fits(self._variable, self._context.db_path)
-            for row in rows:
-                gof = json.loads(row["gof_json"])
-                self._fit_history.append({
-                    "model": row["model_label"],
-                    "k":     gof.get("k (for IC)", row["n_peaks"]),
-                    "n":     row["n_values"],
-                    "R²":    gof.get("R²", float("nan")),
-                    "AICc":  gof.get("AICc", float("nan")),
-                    "BIC":   gof.get("BIC",  float("nan")),
-                    # An unstamped row cannot acquire a basis retroactively;
-                    # absence identifies the legacy basis.
-                    "ic_basis": gof.get("ic_basis", _dfc.IC_BASIS_LEGACY),
-                    "saved": True,
-                })
-            if self._fit_history:
-                self._update_comparison_table()
-        except Exception as exc:
-            _set_save_status(self._save_status, "", style.TEXT_BAD)
-            report_handled(self._save_status.setText, "Loading saved fits", exc)
-
-    # ── DB save ───────────────────────────────────────────────────────────────
+    # ── Export ───────────────────────────────────────────────────────────────
 
     def export_provenance(self) -> dict:
         """This fit's settings, for an export manifest — same protocol method
@@ -1527,47 +1431,6 @@ class _ModelPane(QWidget):
             g.table("_curve.csv", header, rows)
 
         QMessageBox.information(self, "Export fit", g.message())
-
-    def _save_fit(self):
-        if not self._last_fit:
-            return
-        f = self._last_fit
-        params_json = json.dumps([
-            {"name": name, "value": float(v),
-             "stderr": float(e), "ci_lo": float(lo), "ci_hi": float(hi)}
-            for name, v, e, lo, hi in zip(
-                f["param_labels"], f["popt"], f["perr"], f["ci_lo"], f["ci_hi"]
-            )
-        ])
-        gof_json = json.dumps(f["gof"])
-        fit_config_json = _fit_config_json(f, self._plot.normalized)
-
-        try:
-            _db.save_distribution_fit(
-                DistFitRecord(
-                    variable=self._variable,
-                    units=self._units,
-                    n_values=f["n_values"],
-                    n_peaks=f["n_peaks"],
-                    model_label=f["model_label"],
-                    params_json=params_json,
-                    gof_json=gof_json,
-                    fit_config_json=fit_config_json,
-                ),
-                self._context.db_path,
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, "Save failed", str(exc))
-            return
-
-        # Mark the most recently added unsaved entry as saved
-        for entry in reversed(self._fit_history):
-            if not entry["saved"]:
-                entry["saved"] = True
-                break
-        self._update_comparison_table()
-        self._save_btn.setEnabled(False)
-        _set_save_status(self._save_status, "Saved ✔")
 
 
 # ── Main window ───────────────────────────────────────────────────────────────

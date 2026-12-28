@@ -224,9 +224,10 @@ removing and moving them.**
   miss or double files beyond the first 800.
 - **C17** `test_event_histogram_storage.py`: stored 2DH counts could come back
   changed, so every 2DH built from them would be wrong.
-- **C18** `test_fit_records.py`: a saved fit could lose fields or come back
-  changed.
-- **C19** `test_invols_catalog.py`: the upgrade to catalog version 2 could
+- **C18** `test_fits_are_not_stored.py`: a fit could be saved to the catalog
+  and come back later for a population that has since changed, or an old
+  catalog could keep the tables of fits an earlier version stored.
+- **C19** `test_invols_catalog.py`: the upgrade to catalog version 3 could
   lose or mis-fill a file's own invOLS, or a file could count as up to date
   after its invOLS changed.
 - **C20** `test_catalog_upgrade_path.py`: an upgrade that fails half-way could

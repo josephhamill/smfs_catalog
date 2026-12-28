@@ -80,11 +80,12 @@ BUILT_V130 = os.path.expanduser("~/.local/share/smfs_catalog/test_v1.3.0.db")
 # db.CATALOG_VERSION, add the step that carries the version before it, and
 # record the new fingerprint here.
 LAYOUT = {1: "1b441cda936a3478ae5b30846ae353daef1a2ee7853a6a7165c0e376d6951de4",
-          # Version 1 plus invols_groups, invols_group_members and
-          # invols_assignments, as the plan's CREATE TABLE statements declare
-          # them; worked out from tests/catalog_v1.py plus that SQL, not from
-          # db.py.
-          2: "e004f8b400ace661fdac257264f2c65ecebd99ec61c49b59e9bdeedc823d4b2b"}
+          2: "b59acbdf315851aff4fc226349d7c15ce395ce35a340c2b91e036a677a96e959",
+          # Version 2 plus invols_groups, invols_group_members and
+          # invols_assignments, as their CREATE TABLE statements declare them;
+          # worked out from tests/catalog_v1.py, less the two fit tables
+          # version 2 drops, plus that SQL, not from db.py.
+          3: "26bb37b48fa48acf62dd5c6547044d93ee6b088f19e81bba9ce44d123a39ee73"}
 
 
 def _digest(path):
@@ -132,11 +133,42 @@ def _unnumbered_v130_layout(tmp_path):
     """A catalog in v1.3.0's layout with no version number.
 
     It has watched_directories and files.directory_id, lacks substrate and
-    sample_prep, and holds one curve v1.3.0 typed force_extension.
+    sample_prep, has the tables distribution_fits and gmm_fits that v1.3.0
+    stored fits in, and holds one curve v1.3.0 typed force_extension.
     """
     path = _new(tmp_path, "older.db")
     con = sqlite3.connect(path)
     with con:
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS distribution_fits (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                variable        TEXT    NOT NULL,
+                units           TEXT    NOT NULL DEFAULT '',
+                n_values        INTEGER NOT NULL,
+                n_peaks         INTEGER NOT NULL,
+                model_label     TEXT    NOT NULL,
+                params_json     TEXT    NOT NULL,
+                gof_json        TEXT    NOT NULL,
+                fit_config_json TEXT    NOT NULL DEFAULT '{}',
+                created_at      TEXT    NOT NULL,
+                experimentalist TEXT    NOT NULL DEFAULT ''
+            )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS gmm_fits (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                x_variable      TEXT    NOT NULL,
+                y_variable      TEXT    NOT NULL,
+                n_values        INTEGER NOT NULL,
+                k_components    INTEGER NOT NULL,
+                cov_type        TEXT    NOT NULL,
+                means_json      TEXT    NOT NULL,
+                covs_json       TEXT    NOT NULL,
+                weights_json    TEXT    NOT NULL,
+                gof_json        TEXT    NOT NULL,
+                fit_config_json TEXT    NOT NULL DEFAULT '{}',
+                created_at      TEXT    NOT NULL,
+                experimentalist TEXT    NOT NULL DEFAULT ''
+            )""")
         con.execute("ALTER TABLE files DROP COLUMN substrate")
         con.execute("ALTER TABLE files DROP COLUMN sample_prep")
         con.execute("CREATE TABLE watched_directories (id INTEGER PRIMARY KEY, path TEXT)")
@@ -217,18 +249,18 @@ def test_the_layout_cannot_change_without_the_version(tmp_path):
            json.dumps(layout, indent=1, sort_keys=True)))
 
 
-def test_a_new_catalog_has_the_layout_recorded_for_version_2(tmp_path):
-    assert _fingerprint(_layout(_new(tmp_path))) == LAYOUT[2]
+def test_a_new_catalog_has_the_layout_recorded_for_version_3(tmp_path):
+    assert _fingerprint(_layout(_new(tmp_path))) == LAYOUT[3]
 
 
-def test_a_changed_table_no_longer_matches_the_layout_recorded_for_version_2(tmp_path):
+def test_a_changed_table_no_longer_matches_the_layout_recorded_for_version_3(tmp_path):
     """The layout guard has teeth: one extra column and the fingerprint moves."""
     path = _new(tmp_path)
     con = sqlite3.connect(path)
     with con:
         con.execute("ALTER TABLE files ADD COLUMN not_in_the_layout TEXT")
     con.close()
-    assert _fingerprint(_layout(path)) != LAYOUT[2]
+    assert _fingerprint(_layout(path)) != LAYOUT[3]
 
 
 # ── Newer, current, older ─────────────────────────────────────────────────────

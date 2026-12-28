@@ -7,7 +7,7 @@
 # repository root, or <https://www.gnu.org/licenses/>.
 
 """
-Catalog version 2 and its database helpers: the three invOLS tables, the
+Catalog version 3 and its database helpers: the three invOLS tables, the
 upgrade that backfills each file's own Transform InvOLS, the divisor an applied
 ensemble gives a file, the per-file cache key, and the freshness it drives.
 
@@ -47,8 +47,8 @@ def _catalog(tmp_path, n=2):
 
 # ── The version and the upgrade ────────────────────────────────────────────────
 
-def test_the_catalog_version_is_2():
-    assert db.CATALOG_VERSION == 2
+def test_the_catalog_version_is_3():
+    assert db.CATALOG_VERSION == 3
 
 
 def test_a_new_catalog_has_the_three_tables(tmp_path):
@@ -142,9 +142,9 @@ def upgraded(tmp_path):
     return path, before, _snapshot(path)
 
 
-def test_a_version_1_catalog_is_brought_to_version_2(upgraded):
+def test_a_version_1_catalog_is_brought_to_version_3(upgraded):
     path, _, _ = upgraded
-    assert synth.fetch(path, "PRAGMA user_version") == [(2,)]
+    assert synth.fetch(path, "PRAGMA user_version") == [(3,)]
 
 
 def test_the_upgrade_gives_file_a_its_own_transform_invols(upgraded):
@@ -180,9 +180,12 @@ def test_the_upgrade_adds_nothing_but_the_one_row(upgraded):
 
 
 def test_every_pre_existing_row_is_unchanged(upgraded):
+    """Every row survives, except in the two fit tables version 2 drops."""
     _, before, after = upgraded
+    dropped_by_version_2 = {"distribution_fits", "gmm_fits"}
+    assert not dropped_by_version_2 & set(after)
     for table, rows in before.items():
-        if table in V1_OPEN_TABLES:
+        if table in V1_OPEN_TABLES or table in dropped_by_version_2:
             continue
         assert after[table] == rows, table
     for table in V1_OPEN_TABLES:
@@ -194,10 +197,10 @@ def test_the_upgrade_leaves_the_new_tables_empty(upgraded):
     assert all(after[t] == [] for t in NEW_TABLES)
 
 
-def test_a_catalog_two_versions_ahead_is_refused_and_left_unchanged(tmp_path):
+def test_a_catalog_one_version_ahead_is_refused_and_left_unchanged(tmp_path):
     db_path, _ = synth.make_catalog(tmp_path, [])
     con = sqlite3.connect(db_path)
-    con.execute("PRAGMA user_version = 3")
+    con.execute(f"PRAGMA user_version = {db.CATALOG_VERSION + 1}")
     con.close()
     before = Path(db_path).read_bytes()
     with pytest.raises(db.CatalogTooNew):
