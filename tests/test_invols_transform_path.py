@@ -87,7 +87,7 @@ def _set_window(db_path, points):
 def _analyse(curve, c, code_ver=CODE):
     p = curve_analysis.pipeline_params_from(db.load_analysis_params(c.db))
     return curve_analysis.analyse_curve(
-        curve, p, db_path=c.db, code_ver=code_ver, file_id=c.fid)
+        curve, p, cache=curve_analysis.CacheContext(c.db, code_ver, c.fid, None))
 
 
 def _event_params(db_path):
@@ -97,9 +97,10 @@ def _event_params(db_path):
 def _events(curve, c, stage1=None, code_ver=CODE):
     """compute_curve_events_coords the way the pipeline calls it."""
     return roi_pipeline.compute_curve_events_coords(
-        curve, _event_params(c.db), db_path=c.db, code_ver=code_ver,
-        file_id=c.fid, stage1=stage1,
-        param_set=db.load_analysis_params(c.db))
+        curve, _event_params(c.db),
+        cache=curve_analysis.CacheContext(
+            c.db, code_ver, c.fid, None, db.load_analysis_params(c.db)),
+        stage1=stage1)
 
 
 def _historical(curve, c):
@@ -667,8 +668,8 @@ def test_a_cached_unchanged_fit_does_not_wait_for_a_writer(tmp_path, monkeypatch
     try:
         writer.execute("BEGIN IMMEDIATE")
         result, _ = curve_analysis.analyse_curve(    # "database is locked" if
-            curve, p, db_path=c.db, code_ver=CODE,   # it asks for the lock
-            file_id=c.fid)
+            curve, p,                                # it asks for the lock
+            cache=curve_analysis.CacheContext(c.db, CODE, c.fid, None))
         assert result.invols_slope == pytest.approx(OWN_SLOPE, rel=1e-9)
     finally:
         writer.rollback()
@@ -748,7 +749,8 @@ def test_without_a_catalog_a_pass_writes_nothing_and_opens_none(
     monkeypatch.setattr(sqlite3, "connect", refuse)
     p = curve_analysis.pipeline_params_from(AnalysisParams())
     result, _ = curve_analysis.analyse_curve(
-        synth.make_force_curve(), p, code_ver=CODE, file_id=1)
+        synth.make_force_curve(), p,
+        cache=curve_analysis.CacheContext(None, CODE, 1, None))
     assert result.invols_slope == pytest.approx(OWN_SLOPE, rel=1e-9)
     assert list(tmp_path.iterdir()) == []
 

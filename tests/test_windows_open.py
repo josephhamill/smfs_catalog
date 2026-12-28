@@ -9,7 +9,7 @@
 """
 Each of these windows and dialogs opens on a catalog of analysed curves and
 shows that catalog's data: the force spectrum, the categorical statistics, the
-WLC fit viewer, the isoforce viewer, and the Add data, Remove files, Repoint,
+WLC fit viewer, the isoforce viewer, the InvOLS window, and the Add data, Remove files, Repoint,
 Define metadata and Date picker dialogs.  A window that raises when it opens,
 or opens empty, fails here; so does one that, showing that data, cannot be
 made small enough for a laptop screen (laptop_screen.py, the screen
@@ -296,7 +296,8 @@ def test_date_picker_dialog_lists_each_measured_date_with_its_file_count(analyse
 
 WINDOWS = ["ForceSpectrumWindow", "CategoricalStatsWindow", "WlcViewWindow",
            "IsoforceWindow", "AddDataDialog", "RemoveFilesDialog",
-           "RepointDataDialog", "BulkMetadataDialog", "DatePickerDialog"]
+           "RepointDataDialog", "BulkMetadataDialog", "DatePickerDialog",
+           "InvolsWindow"]
 
 
 # What the app passes the two viewers as `session_info`, with invented values as
@@ -318,12 +319,14 @@ def _build(name, analysed, empty_catalog):
     from smfs_catalog.categorical_window import CategoricalStatsWindow
     from smfs_catalog.date_picker_dialog import DatePickerDialog
     from smfs_catalog.force_spectrum_window import ForceSpectrumWindow
+    from smfs_catalog.invols_window import InvolsWindow
     from smfs_catalog.isoforce_window import IsoforceWindow
     from smfs_catalog.remove_files_dialog import RemoveFilesDialog
     from smfs_catalog.repoint_dialog import RepointDataDialog
     from smfs_catalog.wlc_view_window import WlcViewWindow
     db_path, paths, variant_of, event_paths = analysed
     builders = {
+        "InvolsWindow": lambda: InvolsWindow(event_paths, db_path),
         "ForceSpectrumWindow": lambda: ForceSpectrumWindow(
             event_paths, db_path, caption="test"),
         "CategoricalStatsWindow": lambda: CategoricalStatsWindow(

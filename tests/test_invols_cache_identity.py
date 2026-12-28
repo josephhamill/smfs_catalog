@@ -296,8 +296,8 @@ def lane(monkeypatch):
     state = SimpleNamespace(calls=[], hooks=[], persists=[], persist_hooks=[],
                             event=False)
 
-    def fake_analyse_curve(curve, p, *, file_id, **kwargs):
-        state.calls.append(file_id)
+    def fake_analyse_curve(curve, p, *, cache, **kwargs):
+        state.calls.append(cache.file_id)
         if state.hooks:
             state.hooks.pop(0)()
         verdict = "event" if state.event else "non_event"
@@ -511,7 +511,7 @@ def test_populate_event_map_skips_a_file_only_when_its_own_key_has_a_document(
     monkeypatch.setattr(roi_pipeline, "load_force_curve", lambda path: object())
     monkeypatch.setattr(
         roi_pipeline, "compute_curve_events",
-        lambda curve, ep, **kw: computed.append(kw["file_id"]))
+        lambda curve, ep, **kw: computed.append(kw["cache"].file_id))
     result = roi_pipeline.populate_event_map(PATHS, catalog.db)
     assert result["skipped"] == len(found)
     assert set(computed) == {1, 2} - found
@@ -558,9 +558,9 @@ def numerics(monkeypatch):
 
 def _compute(catalog, numerics, file_id):
     roi_pipeline.compute_curve_events_coords(
-        numerics.curve, _event_params(catalog.db), db_path=catalog.db,
-        code_ver=CODE, file_id=file_id,
-        param_set=db.load_analysis_params(catalog.db))
+        numerics.curve, _event_params(catalog.db),
+        cache=curve_analysis.CacheContext(
+            catalog.db, CODE, file_id, None, db.load_analysis_params(catalog.db)))
 
 
 def _histogram_row(db_path, file_id):

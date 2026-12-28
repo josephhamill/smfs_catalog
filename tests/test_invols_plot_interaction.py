@@ -425,7 +425,7 @@ def test_box_dragged_past_the_time_edge_is_limited_to_the_view(plot, side):
     _settle(plot)
     (xlo, xhi), _ = plot.getViewBox().viewRange()
     start = _at(plot, T0 + 200 * HOUR, 200)
-    edge = _at(plot, xlo if side == "left" else xhi, 195)
+    edge = _at(plot, xlo if side == "left" else xhi, 195 if side == "left" else 205)
     _drag(plot, start, QPoint(edge.x() + (-15 if side == "left" else 15), edge.y()))
     box = plot.box()
     assert box is not None
