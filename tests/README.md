@@ -132,9 +132,9 @@ ruptures and fits.**
   ROI, WLC and isoforce windows fail, or lose the marker of the landmark that
   was found, a partly stored result could turn an event into a non-event, and
   the 2D histograms could fail on a stored missing value.
-- **A23** `test_onset_window.py`: noise that crosses the onset threshold inside
-  a dip could end the onset search too early, or an onset window of 0 could
-  move an onset from where it was.
+- **A23** `test_onset_hysteresis.py`: noise that crosses the onset threshold
+  inside a dip could end the onset search too early, or a hysteresis of 0
+  could move an onset from where it was.
 
 **B. Results over many curves: histograms, 2DH, distribution and mixture
 fits, intervals, force spectrum, PCA and clustering.**
@@ -300,9 +300,9 @@ values you type.**
   it in, or the app's own update could count as your change.
 - **E21** `test_variable_descriptions.py`: a variable or a control could be
   offered with no explanation of what it is.
-- **E22** `test_roi_onset_window.py`: the onset window could be hidden, drawn
-  at the wrong place, allowed above 0 nm, saved under the wrong person, or
-  ignored by the computation.
+- **E22** `test_roi_onset_hysteresis.py`: the hysteresis band could be hidden,
+  drawn at the wrong place, allowed above 0 nm, saved under the wrong person,
+  or ignored by the computation.
 
 **F. Exports: what leaves the app.**
 

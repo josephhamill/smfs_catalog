@@ -68,7 +68,7 @@ class _PipelineParams:
     roi_d1_thr: float
     roi_post_mask: float
     roi_onset_thr: float
-    roi_onset_window: float
+    roi_onset_hysteresis: float
     invols_offset_pts: int
     invols_window_pts: int
     params_bl: str
@@ -99,7 +99,7 @@ def pipeline_params_from(
     roi_d1_thr = _ps.roi_threshold_nm_per_nm
     roi_post_mask = _ps.roi_post_snapoff_mask_nm
     roi_onset_thr = _ps.roi_onset_threshold_nm
-    roi_onset_window = _ps.roi_onset_window_nm
+    roi_onset_hysteresis = _ps.roi_onset_hysteresis_nm
     # These are read by roi_pipeline.event_params_from (the multi-event
     # finder _persist_multi_event_roi runs downstream), so they belong in
     # params_roi: changing one must invalidate the verdict fast-path cache, or
@@ -137,7 +137,7 @@ def pipeline_params_from(
         "roi_threshold_nm_per_nm":  float(roi_d1_thr),
         "roi_post_snapoff_mask_nm": float(roi_post_mask),
         "roi_onset_threshold_nm":   float(roi_onset_thr),
-        "roi_onset_window_nm":      float(roi_onset_window),
+        "roi_onset_hysteresis_nm":  float(roi_onset_hysteresis),
         "roi_inner_threshold_nm_per_nm": float(roi_inner_thr),
         "roi_detector_mode_idx":    roi_detector_idx,
         "roi_prominence":           float(roi_prominence),
@@ -161,7 +161,7 @@ def pipeline_params_from(
     return _PipelineParams(
         anchor_nm, cutoff_hz, trim_pts, var_window_ms, thresh_appr, thresh_retr,
         roi_win_pts, roi_d1_thr, roi_post_mask, roi_onset_thr,
-        roi_onset_window, invols_offset_pts, invols_window_pts,
+        roi_onset_hysteresis, invols_offset_pts, invols_window_pts,
         params_bl, params_cd, params_roi, params_invols, all_params,
     )
 
@@ -562,7 +562,7 @@ def _fresh_roi(curve, p, offset: float, snap_idx: int | None, dc) -> _Roi:
         )
         outer_events = find_outer_events(
             sigs, (lo_band, hi_band), p.roi_onset_thr, p.roi_d1_thr,
-            onset_window=p.roi_onset_window,
+            onset_hysteresis=p.roi_onset_hysteresis,
         )
         rup_idx = ons_idx = None
         rupture_z = onset_z = _NAN

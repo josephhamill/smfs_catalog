@@ -8,31 +8,31 @@
 
 """
 Noise that crosses the onset threshold inside a dip could end the onset search
-too early, or an onset window of 0 could move an onset from where it was.
+too early, or a hysteresis of 0 could move an onset from where it was.
 
 What is checked:
-(a) A dip that rises into the window above the threshold and falls back below
-    the threshold does not end the search; the onset is the threshold
-    crossing of the final climb. Without a window the same signal gives the
-    early stop.
-(b) On a slow climb through the window, the onset is the crossing of the
-    threshold, not of the top of the window, and its piezo value is the
+(a) A dip that rises into the hysteresis band above the threshold and falls
+    back below the threshold does not end the search; the onset is the
+    threshold crossing of the final climb. Without hysteresis the same signal
+    gives the early stop.
+(b) On a slow climb through the hysteresis band, the onset is the crossing of
+    the threshold, not of the top of the band, and its piezo value is the
     piezo value at that index.
-(c) A level still inside the window when the search reaches the mask gives no
-    onset; without a window the same signal gives the first threshold
-    crossing.
-(d) A window of 0 gives exactly the onsets the search gave before the window
-    existed, on 2 000 random signals, including ranges that lie outside the
-    curve.
-(e) The window is an analysis parameter: 0 by default, kept inside 0 to the
-    magnitude of a negative onset threshold, and lowered when the threshold's
-    magnitude is lowered.
-(f) The window reaches the stage parameters (and so the cache key of the ROI
-    stage) and the event parameters; the detector settings default to 0.
-(g) The event search and the event builder use the window and find the
+(c) A level still inside the hysteresis band when the search reaches the mask
+    gives no onset; without hysteresis the same signal gives the first
+    threshold crossing.
+(d) A hysteresis of 0 gives exactly the onsets the search gave before
+    hysteresis existed, on 2 000 random signals, including ranges that lie
+    outside the curve.
+(e) The hysteresis is an analysis parameter: 0 by default, kept inside 0 to
+    the magnitude of a negative onset threshold, and lowered when the
+    threshold's magnitude is lowered.
+(f) The hysteresis reaches the stage parameters (and so the cache key of the
+    ROI stage) and the event parameters; the detector settings default to 0.
+(g) The event search and the event builder use the hysteresis and find the
     onset farther left on a signal with a noise crossing.
-(h) The pipeline's event builder uses the window of the event parameters.
-(i) The ROI stage hands the window of its parameters to the event search.
+(h) The pipeline's event builder uses the hysteresis of the event parameters.
+(i) The ROI stage hands the hysteresis of its parameters to the event search.
 
 `sigs` is anything with .d1 .low .piezo; `band` is (lo, hi), the samples searched.
 """
@@ -56,7 +56,7 @@ from smfs_catalog.roi_pipeline import event_params_from
 
 def _find_onset_reference(level, piezo, rupture_idx, post_snapoff_mask_idx,
                           threshold_nm):
-    """The onset search as it was before the window existed."""
+    """The onset search as it was before hysteresis existed."""
     n = len(level)
     if rupture_idx < 0 or rupture_idx >= n or n != len(piezo):
         return -1, float('nan')
@@ -79,7 +79,7 @@ def _find_onset_reference(level, piezo, rupture_idx, post_snapoff_mask_idx,
 def _noisy_dip_level():
     level = np.zeros(100)
     level[30:80] = -1.0
-    level[60:63] = -0.15      # noise inside the dip, in the window
+    level[60:63] = -0.15      # noise inside the dip, in the hysteresis band
     return level
 
 
@@ -99,49 +99,49 @@ def _sigs():
 
 def test_dip_that_falls_back_below_the_threshold_does_not_end_the_search():
     level, piezo = _noisy_dip_level(), np.arange(100.)
-    got = find_onset(level, piezo, 85, 0, -0.2, window_nm=0.1)
+    got = find_onset(level, piezo, 85, 0, -0.2, hysteresis_nm=0.1)
     assert got.onset_idx == 29
 
 
-def test_without_a_window_the_noise_ends_the_search_early():
+def test_without_hysteresis_the_noise_ends_the_search_early():
     level, piezo = _noisy_dip_level(), np.arange(100.)
-    got = find_onset(level, piezo, 85, 0, -0.2, window_nm=0.0)
+    got = find_onset(level, piezo, 85, 0, -0.2, hysteresis_nm=0.0)
     assert got.onset_idx == 62
 
 
 # (b)
 
-def test_slow_climb_gives_the_threshold_crossing_not_the_window_top():
+def test_slow_climb_gives_the_threshold_crossing_not_the_band_top():
     level, piezo = np.zeros(100), np.arange(100.) * 2.0
     level[26:80] = -1.0
     level[25], level[24], level[23], level[22] = -0.18, -0.15, -0.12, -0.05
-    got = find_onset(level, piezo, 85, 0, -0.2, window_nm=0.1)
+    got = find_onset(level, piezo, 85, 0, -0.2, hysteresis_nm=0.1)
     assert got.onset_idx == 25
     assert got.onset_piezo_nm == piezo[25]
 
 
 # (c)
 
-def test_level_still_in_the_window_at_the_mask_gives_no_onset():
+def test_level_still_in_the_hysteresis_band_at_the_mask_gives_no_onset():
     level, piezo = np.zeros(100), np.arange(100.)
     level[30:80] = -1.0
     level[10:30] = -0.15
-    got = find_onset(level, piezo, 85, 10, -0.2, window_nm=0.1)
+    got = find_onset(level, piezo, 85, 10, -0.2, hysteresis_nm=0.1)
     assert got.onset_idx == -1
     assert math.isnan(got.onset_piezo_nm)
 
 
-def test_same_signal_without_a_window_gives_the_first_threshold_crossing():
+def test_same_signal_without_hysteresis_gives_the_first_threshold_crossing():
     level, piezo = np.zeros(100), np.arange(100.)
     level[30:80] = -1.0
     level[10:30] = -0.15
-    got = find_onset(level, piezo, 85, 10, -0.2, window_nm=0.0)
+    got = find_onset(level, piezo, 85, 10, -0.2, hysteresis_nm=0.0)
     assert got.onset_idx == 29
 
 
 # (d)
 
-def test_window_zero_equals_the_search_before_the_window_existed():
+def test_hysteresis_zero_equals_the_search_before_hysteresis_existed():
     rng = np.random.default_rng(159)
     for _ in range(2000):
         n = int(rng.integers(50, 401))
@@ -165,7 +165,7 @@ def test_window_zero_equals_the_search_before_the_window_existed():
                                int(rng.integers(0, n)),
                                n + int(rng.integers(0, 5))]))
         want_idx, want_z = _find_onset_reference(level, piezo, rupture, mask, thr)
-        got = find_onset(level, piezo, rupture, mask, thr, window_nm=0.0)
+        got = find_onset(level, piezo, rupture, mask, thr, hysteresis_nm=0.0)
         assert got.onset_idx == want_idx
         if math.isnan(want_z):
             assert math.isnan(got.onset_piezo_nm)
@@ -175,101 +175,101 @@ def test_window_zero_equals_the_search_before_the_window_existed():
 
 # (e)
 
-def test_window_defaults_to_zero():
-    assert AnalysisParams().roi_onset_window_nm == 0.0
+def test_hysteresis_defaults_to_zero():
+    assert AnalysisParams().roi_onset_hysteresis_nm == 0.0
 
 
 def test_mapping_without_the_key_gives_zero():
-    assert AnalysisParams.from_mapping({}).roi_onset_window_nm == 0.0
+    assert AnalysisParams.from_mapping({}).roi_onset_hysteresis_nm == 0.0
 
 
-def test_negative_window_is_limited_to_zero():
-    p = AnalysisParams.from_mapping({"roi_onset_window_nm": -0.3})
-    assert p.roi_onset_window_nm == 0.0
+def test_negative_hysteresis_is_limited_to_zero():
+    p = AnalysisParams.from_mapping({"roi_onset_hysteresis_nm": -0.3})
+    assert p.roi_onset_hysteresis_nm == 0.0
 
 
-def test_window_above_the_threshold_magnitude_is_limited_to_it():
+def test_hysteresis_above_the_threshold_magnitude_is_limited_to_it():
     p = AnalysisParams.from_mapping(
-        {"roi_onset_threshold_nm": -0.2, "roi_onset_window_nm": 0.5})
-    assert p.roi_onset_window_nm == pytest.approx(0.2)
+        {"roi_onset_threshold_nm": -0.2, "roi_onset_hysteresis_nm": 0.5})
+    assert p.roi_onset_hysteresis_nm == pytest.approx(0.2)
 
 
-def test_window_inside_the_range_is_kept():
+def test_hysteresis_inside_the_range_is_kept():
     p = AnalysisParams.from_mapping(
-        {"roi_onset_threshold_nm": -0.2, "roi_onset_window_nm": 0.1})
-    assert p.roi_onset_window_nm == pytest.approx(0.1)
+        {"roi_onset_threshold_nm": -0.2, "roi_onset_hysteresis_nm": 0.1})
+    assert p.roi_onset_hysteresis_nm == pytest.approx(0.1)
 
 
 @pytest.mark.parametrize("thr", [0.0, 0.3])
-def test_window_is_zero_when_the_threshold_is_not_negative(thr):
+def test_hysteresis_is_zero_when_the_threshold_is_not_negative(thr):
     p = AnalysisParams.from_mapping(
-        {"roi_onset_threshold_nm": thr, "roi_onset_window_nm": 0.1})
-    assert p.roi_onset_window_nm == 0.0
+        {"roi_onset_threshold_nm": thr, "roi_onset_hysteresis_nm": 0.1})
+    assert p.roi_onset_hysteresis_nm == 0.0
 
 
-def test_lowering_the_threshold_magnitude_lowers_the_window():
+def test_lowering_the_threshold_magnitude_lowers_the_hysteresis():
     p = AnalysisParams.from_mapping(
-        {"roi_onset_threshold_nm": -0.2, "roi_onset_window_nm": 0.1})
+        {"roi_onset_threshold_nm": -0.2, "roi_onset_hysteresis_nm": 0.1})
     q = p.with_update("roi_onset_threshold_nm", -0.05)
-    assert q.roi_onset_window_nm == pytest.approx(0.05)
+    assert q.roi_onset_hysteresis_nm == pytest.approx(0.05)
 
 
 # (f)
 
-def _with_window(w):
+def _with_hysteresis(w):
     return AnalysisParams.from_mapping(
-        {"roi_onset_threshold_nm": -0.2, "roi_onset_window_nm": w})
+        {"roi_onset_threshold_nm": -0.2, "roi_onset_hysteresis_nm": w})
 
 
-def test_stage_parameters_carry_the_window():
-    pp = pipeline_params_from(_with_window(0.1))
-    assert json.loads(pp.params_roi)["roi_onset_window_nm"] == pytest.approx(0.1)
-    assert pp.roi_onset_window == pytest.approx(0.1)
+def test_stage_parameters_carry_the_hysteresis():
+    pp = pipeline_params_from(_with_hysteresis(0.1))
+    assert json.loads(pp.params_roi)["roi_onset_hysteresis_nm"] == pytest.approx(0.1)
+    assert pp.roi_onset_hysteresis == pytest.approx(0.1)
 
 
-def test_the_window_changes_the_roi_cache_key():
-    a = pipeline_params_from(_with_window(0.0))
-    b = pipeline_params_from(_with_window(0.1))
+def test_the_hysteresis_changes_the_roi_cache_key():
+    a = pipeline_params_from(_with_hysteresis(0.0))
+    b = pipeline_params_from(_with_hysteresis(0.1))
     assert a.params_roi != b.params_roi
 
 
-def test_event_parameters_carry_the_window():
-    assert event_params_from(AnalysisParams()).onset_window == 0.0
-    ep = event_params_from(_with_window(0.1))
-    assert ep.onset_window == pytest.approx(0.1)
+def test_event_parameters_carry_the_hysteresis():
+    assert event_params_from(AnalysisParams()).onset_hysteresis == 0.0
+    ep = event_params_from(_with_hysteresis(0.1))
+    assert ep.onset_hysteresis == pytest.approx(0.1)
 
 
-def test_detector_settings_default_to_no_window():
-    assert DetectorSettings(-0.2).onset_window == 0.0
+def test_detector_settings_default_to_no_hysteresis():
+    assert DetectorSettings(-0.2).onset_hysteresis == 0.0
 
 
 # (g)
 
-def test_find_outer_events_uses_the_window():
+def test_find_outer_events_uses_the_hysteresis():
     sigs = _sigs()
-    events = find_outer_events(sigs, (10, 110), -0.2, 0.5, onset_window=0.1)
+    events = find_outer_events(sigs, (10, 110), -0.2, 0.5, onset_hysteresis=0.1)
     assert [e.onset_idx for e in events] == [39]
 
 
-def test_build_curve_events_uses_the_window():
+def test_build_curve_events_uses_the_hysteresis():
     sigs = _sigs()
     wide = build_curve_events(sigs, (10, 110), DetectorSettings(
-        onset_thr=-0.2, outer_threshold=0.5, onset_window=0.1))
+        onset_thr=-0.2, outer_threshold=0.5, onset_hysteresis=0.1))
     none = build_curve_events(sigs, (10, 110), DetectorSettings(
-        onset_thr=-0.2, outer_threshold=0.5, onset_window=0.0))
+        onset_thr=-0.2, outer_threshold=0.5, onset_hysteresis=0.0))
     assert wide.rois[0].onset_idx == 39
     assert none.rois[0].onset_idx == 71
 
 
 # (h)
 
-def test_pipeline_event_builder_uses_the_event_parameters_window():
+def test_pipeline_event_builder_uses_the_event_parameters_hysteresis():
     sigs = _sigs()
     base = dataclasses.replace(
         event_params_from(AnalysisParams()),
         d1_threshold=0.5, inner_threshold=0.5)
-    wide = dataclasses.replace(base, onset_window=0.1)
-    none = dataclasses.replace(base, onset_window=0.0)
+    wide = dataclasses.replace(base, onset_hysteresis=0.1)
+    none = dataclasses.replace(base, onset_hysteresis=0.0)
     assert roi_pipeline._built_events(
         sigs, (10, 110), wide, None).rois[0].onset_idx == 39
     assert roi_pipeline._built_events(
@@ -278,17 +278,17 @@ def test_pipeline_event_builder_uses_the_event_parameters_window():
 
 # (i)
 
-def test_roi_stage_hands_the_window_to_the_event_search(monkeypatch):
+def test_roi_stage_hands_the_hysteresis_to_the_event_search(monkeypatch):
     seen = []
 
-    def rec(sigs, band, onset_thr, outer_threshold, onset_window=0.0):
-        seen.append(onset_window)
+    def rec(sigs, band, onset_thr, outer_threshold, onset_hysteresis=0.0):
+        seen.append(onset_hysteresis)
         return []
 
     monkeypatch.setattr("smfs_catalog.roi_events.find_outer_events", rec)
     curve = SimpleNamespace(piezo_retr=np.linspace(0., 500., 500))
     dc = SimpleNamespace(low_retr=np.zeros(500))
     p = pipeline_params_from(
-        AnalysisParams.from_mapping({"roi_onset_window_nm": 0.1}))
+        AnalysisParams.from_mapping({"roi_onset_hysteresis_nm": 0.1}))
     _fresh_roi(curve, p, 0.0, 10, dc)
     assert seen == [pytest.approx(0.1)]

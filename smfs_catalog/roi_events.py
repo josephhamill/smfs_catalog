@@ -498,7 +498,7 @@ def segment_baseline_excursions(
     each contiguous below-threshold run wider than min_width_pts.
 
     NOTE: this uses the single fixed threshold onset_thr, without the onset
-    search's window above it.
+    search's hysteresis above it.
     """
     intervals: list[tuple[int, int]] = []
     lo = max(0, lo)
@@ -547,7 +547,7 @@ def find_outer_events(
     band: tuple[int, int],
     onset_thr: float,
     outer_threshold: float,
-    onset_window: float = 0.0,
+    onset_hysteresis: float = 0.0,
 ) -> list[OuterEventBoundary]:
     """Find coarse onset→terminal-rupture events, scanning baseline→surface.
 
@@ -569,7 +569,7 @@ def find_outer_events(
 
         run_lo, run_hi, terminal_idx = _terminal_run(d1, i, lo, outer)
         onset_idx = find_onset(
-            sigs.low, sigs.piezo, terminal_idx, lo, onset_thr, onset_window,
+            sigs.low, sigs.piezo, terminal_idx, lo, onset_thr, onset_hysteresis,
         ).onset_idx
         if onset_idx < 0:
             i = run_lo - 1
@@ -591,7 +591,7 @@ def find_outer_events(
 class DetectorSettings:
     """The detector arguments of build_curve_events, grouped."""
     onset_thr:       float
-    onset_window:    float = 0.0
+    onset_hysteresis: float = 0.0
     detector:        str = "d1_threshold"
     outer_threshold: float = 0.2
     inner_threshold: float | None = None
@@ -667,7 +667,7 @@ def build_curve_events(
 
       IN-JUNCTION (inner is king): the junction spans from that terminal LEFT to
         its onset — the level's return to baseline: its last climb through
-        onset_thr that reaches onset_thr + onset_window.  Within it the
+        onset_thr that reaches onset_thr + onset_hysteresis.  Within it the
         chosen detector runs at inner_threshold, so sub-ruptures are collected
         EVEN IF they exceed outer_threshold (a strong inner rupture does not
         start a new junction).  Then hunting resumes left of the onset.
@@ -683,7 +683,7 @@ def build_curve_events(
     hi = min(len(sigs.d1), band[1])
 
     boundaries = outer_events if outer_events is not None else find_outer_events(
-        sigs, (lo, hi), settings.onset_thr, outer, settings.onset_window,
+        sigs, (lo, hi), settings.onset_thr, outer, settings.onset_hysteresis,
     )
     for boundary in boundaries:
         roi = _roi_for_boundary(sigs, boundary, hi, inner, settings)

@@ -227,14 +227,17 @@ def find_onset(
     rupture_idx:           int,
     post_snapoff_mask_idx: int,
     threshold_nm:          float,
-    window_nm:             float = 0.0,
+    hysteresis_nm:         float = 0.0,
 ) -> OnsetSearchResult:
     """
-    Locate the molecular-event onset by walking the level signal — the
-    baseline-subtracted, Bessel-filtered deflection — back-to-front (leftward
-    in forward index) starting from rupture_idx.
+    Locate the molecular-event onset by hysteresis thresholding (a Schmitt
+    trigger): the dip is entered below threshold_nm and left only at
+    threshold_nm + hysteresis_nm; the onset is the last threshold crossing
+    before that top.
 
-    The search uses a band from threshold_nm to threshold_nm + window_nm:
+    The search walks the level signal — the baseline-subtracted,
+    Bessel-filtered deflection — back-to-front (leftward in forward index)
+    starting from rupture_idx:
       1. Walk leftward from rupture_idx.  While level[i] is at or above
          threshold_nm, we are in the post-rupture / near-baseline region —
          keep walking.
@@ -243,10 +246,10 @@ def find_onset(
       3. Inside the dip, the candidate onset is the last index where level
          crossed up to >= threshold_nm walking left; it is cleared when the
          level falls back below threshold_nm.
-      4. The dip ends only when level reaches threshold_nm + window_nm; the
-         candidate at that moment is the onset.
+      4. The dip ends only when level reaches threshold_nm + hysteresis_nm;
+         the candidate at that moment is the onset.
 
-    window_nm = 0 is the threshold line alone: the dip ends at the first
+    hysteresis_nm = 0 is the threshold line alone: the dip ends at the first
     index back at or above threshold_nm.
 
     Threshold is signed (typical default -0.2 nm — deflection is pulled
@@ -255,15 +258,15 @@ def find_onset(
     threshold early.
 
     Stops at post_snapoff_mask_idx (inclusive lower bound of the search).
-    Returns onset_idx = -1 if the top of the band is not reached before that
-    bound, including when the level is still inside the band at it.
+    Returns onset_idx = -1 if the top of the hysteresis band is not reached
+    before that bound, including when the level is still inside the band at it.
     """
     n = len(level)
     if rupture_idx < 0 or rupture_idx >= n or n != len(piezo):
         return OnsetSearchResult(-1, float('nan'))
 
     lo = max(0, post_snapoff_mask_idx)
-    top = threshold_nm + window_nm
+    top = threshold_nm + hysteresis_nm
     in_dip = False
     candidate: int | None = None
 
