@@ -15,8 +15,9 @@ that raises when it opens, or opens empty, fails here; so does one that,
 showing that data, cannot be made small enough for a laptop screen
 (laptop_screen.py, the screen test_window_sizing.py holds the other windows
 to).  That check runs at the text size drawn here, and on Linux again with
-all text 2.25 times as wide, as Windows draws it.  The FFT window is left
-out on purpose: the owner calls it vestigial.
+all text 2.25 times as wide, as Windows draws it.  The InvOLS window is also
+held to open no larger than the screen allows or it needs.  The FFT window is
+left out on purpose: the owner calls it vestigial.
 
 The catalog is made once for the whole file, by the app's own code.  Six files
 are registered, one per synthetic curve in curve_factory (one_rupture,
@@ -433,6 +434,34 @@ def test_nothing_is_drawn_over_or_clipped_at_the_opening_or_the_smallest_size(
         report.append(f"at {smallest[0]}x{smallest[1]}, the smallest size it reports: "
                       + "; ".join(at_minimum))
     assert not report, f"{name}, text {scale} times as wide: " + " | ".join(report)
+
+
+@pytest.mark.parametrize("scale", TEXT_SCALES)
+def test_the_invols_window_opens_no_larger_than_the_screen_allows_or_it_needs(
+        scale, analysed, curve_files, catalog):
+    """fit_on_screen bounds the size a window asks for; a window whose minimum is
+    larger than that asks is widened or lengthened by Qt, and may then be taller
+    than the screen allows with its bottom edge, and its buttons, below the
+    screen.  The size it opens at may exceed the bound only by what it needs."""
+    with laptop_screen.text_scaled(scale):
+        window = _build("InvolsWindow", analysed, catalog)
+        try:
+            _shown(window)
+            avail = (window.screen() or QApplication.primaryScreen()).availableGeometry()
+            allowed = (avail.width() - qt_utils._SCREEN_MARGIN,
+                       avail.height() - qt_utils._SCREEN_MARGIN)
+            opened = (window.width(), window.height())
+            needed = (window.minimumSizeHint().width(),
+                      window.minimumSizeHint().height())
+        finally:
+            window.close()
+    print(f"InvolsWindow: opens at {opened}, allowed {allowed}, needs {needed}")
+    for axis, label in ((0, "wide"), (1, "tall")):
+        assert opened[axis] <= max(allowed[axis], needed[axis]), (
+            f"InvolsWindow opens {opened[axis]} px {label} (text {scale} times as "
+            f"wide), but the screen allows {allowed[axis]} px and it needs only "
+            f"{needed[axis]} px at its minimum, so it opens {label}er than both "
+            f"and its bottom can land below a laptop screen.")
 
 
 @pytest.mark.parametrize("scale", [1, laptop_screen.WINDOWS_TEXT_SCALE])
