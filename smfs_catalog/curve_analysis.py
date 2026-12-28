@@ -746,6 +746,15 @@ def current_signature(db_path: str) -> tuple[str, str | None]:
             cache_version())
 
 
+def owner_signatures(
+    db_path: str, conn=None,
+) -> tuple[dict[str, str], str | None]:
+    """({owner: signature}, code version): each owner's signature as the fast path would test it when that owner heads the queue, read without writing."""
+    return ({owner: pipeline_params_from(p).all_params
+             for owner, p in _db.owner_param_sets(db_path, conn=conn).items()},
+            cache_version())
+
+
 def _lane_no_pipeline_yet(
     file_id: int, path: str, db_path: str, conn=None,
 ) -> tuple[str, bool]:
@@ -878,6 +887,12 @@ MODALITY_PIPELINES = {
     "image_ac":           _lane_no_pipeline_yet,
     "unknown":            _lane_no_pipeline_yet,
 }
+
+
+def analysable_curve_types() -> frozenset[str]:
+    """The curve types whose lane runs a pipeline."""
+    return frozenset(t for t, lane in MODALITY_PIPELINES.items()
+                     if lane is not _lane_no_pipeline_yet)
 
 
 def analyse_file(

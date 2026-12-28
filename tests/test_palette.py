@@ -141,6 +141,7 @@ def test_validator_matches_reference_numbers():
 @pytest.mark.parametrize("name,palette", [
     ("SERIES_LINE", style.SERIES_LINE),
     ("SERIES_LABELED", style.SERIES_LABELED),
+    ("DAY_STATE_COLOUR", list(style.DAY_STATE_COLOUR.values())),
 ])
 def test_palette_separation(name, palette):
     """Any two slots must be tellable apart — by a colour-blind reader (CVD)
@@ -171,6 +172,13 @@ def test_series_line_is_contrast_safe_as_a_bare_line():
     for hexv in style.SERIES_LINE:
         c = _contrast(hexv, style.SURFACE)
         assert c >= CONTRAST_MIN, f"{hexv}: {c:.2f}:1 on {style.SURFACE}"
+
+
+def test_ink_is_readable_on_every_day_state_colour():
+    """The calendar's day numbers are drawn in INK on these backgrounds."""
+    for state, hexv in style.DAY_STATE_COLOUR.items():
+        c = _contrast(style.INK, hexv)
+        assert c >= 4.5, f"{state} {hexv}: {c:.2f}:1 under {style.INK}"
 
 
 def test_landmarks_do_not_collide_in_the_panel_they_share():

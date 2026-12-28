@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from datetime import datetime
 from dataclasses import dataclass, replace
-from typing import Optional, Sequence
+from typing import Collection, Optional, Sequence
 
 import numpy as np
 from scipy import sparse
@@ -146,6 +146,7 @@ def connect_read_only(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(Path(os.path.abspath(db_path)).as_uri() + "?mode=ro",
                            uri=True)
     conn.row_factory = sqlite3.Row
+    conn.create_function("path_matches", 2, path_matches, deterministic=True)
     return conn
 
 
@@ -1372,6 +1373,65 @@ def get_distinct_dates(
     return [(row["d"], row["n"]) for row in rows]
 
 
+def day_states(
+    signatures: dict[str, str],
+    code_version: Optional[str],
+    db_path: str = DEFAULT_DB_PATH,
+    flt: Optional[FileFilter] = None,
+    *,
+    curve_types: Collection[str],
+    conn: Optional[sqlite3.Connection] = None,
+) -> dict[str, dict[str, int]]:
+    """Per measured date, how many filtered, usable, unique files of `curve_types` are fresh, stale or new under their owner's signature (`signatures`: owner -> params_json, Default serving owners without one). Reads only."""
+    if not curve_types:
+        return {}
+    flt = replace(flt or FileFilter(), parse_ok=True, usable=True, unique=True,
+                  date_from=None, date_to=None)
+    clauses, filter_params = _file_filter_clauses(flt)
+    types = list(curve_types)
+    clauses += [f"f.curve_type IN ({','.join('?' for _ in types)})",
+                "f.measured_date IS NOT NULL", "f.measured_date != ''"]
+    filter_params = filter_params + types
+    where = " AND ".join(clauses)
+
+    owners = list(signatures)
+    values = ", ".join("(?, ?)" for _ in owners)
+    sig_params: list = []
+    for owner in owners:
+        sig_params += [owner, signatures[owner]]
+    case = _freshness_case(
+        "COALESCE(s.params, (SELECT params FROM sig WHERE owner = "
+        "(SELECT dflt FROM run))) || invols_key_suffix(f.id)",
+        "(SELECT code FROM run)")
+
+    own = conn is None
+    c = connect_read_only(db_path) if own else conn
+    try:
+        _register_invols_key_suffix(c)
+        rows = c.execute(f"""
+            WITH sig(owner, params) AS (VALUES {values}),
+                 run(code, dflt) AS (VALUES (?, ?))
+            SELECT f.measured_date AS d, {case} AS state, COUNT(*) AS n
+            FROM   files f
+            LEFT JOIN sig s
+                   ON s.owner = COALESCE(NULLIF(f.experimentalist, ''),
+                                         (SELECT dflt FROM run))
+            LEFT JOIN analysis_results r
+                   ON r.file_id = f.id AND r.analysis_type = 'event'
+            WHERE  {where}
+            GROUP BY f.measured_date, state
+        """, [*sig_params, code_version, DEFAULT_EXPERIMENTALIST,
+              *filter_params]).fetchall()
+    finally:
+        if own:
+            c.close()
+    out: dict[str, dict[str, int]] = {}
+    for row in rows:
+        out.setdefault(row["d"], {"fresh": 0, "stale": 0, "new": 0})[
+            row["state"]] = row["n"]
+    return out
+
+
 def get_measured_dates(
     paths: list[str], db_path: str = DEFAULT_DB_PATH
 ) -> dict[str, str | None]:
@@ -1797,6 +1857,73 @@ def profile_defaults() -> dict[str, float | str]:
     return {**PARAM_DEFAULTS, **view_defaults()}
 
 
+def _profile(conn: sqlite3.Connection, name: str) -> dict:
+    """The stored profile of experimentalist `name`; {} when there is none or it is not a JSON object."""
+    import json
+
+    row = conn.execute(
+        "SELECT params_json FROM experimentalist_profiles "
+        "WHERE experimentalist = ?", (name,),
+    ).fetchone()
+    if row is None:
+        return {}
+    try:
+        value = json.loads(row[0])
+        return value if isinstance(value, dict) else {}
+    except (TypeError, ValueError):
+        return {}
+
+
+def _resolve_param_set(
+    profile: dict,
+    shared: dict,
+    updates: Optional[dict[str, float]] = None,
+) -> AnalysisParams:
+    """The complete analysis set for a profile: its own value, else the shared (Default) profile's, else the built-in default, then `updates` applied."""
+    resolved: dict[str, float] = {}
+    for key, dflt in PARAM_DEFAULTS.items():
+        for src in (profile, shared):
+            try:
+                resolved[key] = float(src[key])
+                break
+            except (KeyError, TypeError, ValueError):
+                continue
+        else:
+            resolved[key] = float(dflt)
+    if not any("roi_inner_threshold_nm_per_nm" in src for src in (profile, shared)):
+        resolved["roi_inner_threshold_nm_per_nm"] = resolved["roi_threshold_nm_per_nm"]
+    for key, value in (updates or {}).items():
+        if key not in PARAM_KEYS:
+            raise KeyError(f"unknown analysis parameter: {key}")
+        resolved[key] = float(value)
+    return AnalysisParams.from_mapping(resolved)
+
+
+def owner_param_sets(
+    db_path: str = DEFAULT_DB_PATH,
+    conn: Optional[sqlite3.Connection] = None,
+) -> dict[str, AnalysisParams]:
+    """The set each experimentalist's files are analysed under when they head the queue: one entry per stored profile plus Default, which serves every owner without a profile. Reads only; a partial profile is resolved, never filled in."""
+    own = conn is None
+    c = connect_read_only(db_path) if own else conn
+    try:
+        names = [r[0] for r in c.execute(
+            "SELECT experimentalist FROM experimentalist_profiles "
+            "WHERE experimentalist IS NOT NULL AND experimentalist != ''")]
+        if DEFAULT_EXPERIMENTALIST not in names:
+            names.append(DEFAULT_EXPERIMENTALIST)
+        default = _profile(c, DEFAULT_EXPERIMENTALIST)
+        return {
+            name: _resolve_param_set(
+                _profile(c, name),
+                {} if name == DEFAULT_EXPERIMENTALIST else default)
+            for name in names
+        }
+    finally:
+        if own:
+            c.close()
+
+
 def _materialized_param_set(
     db_path: str,
     updates: Optional[dict[str, float]] = None,
@@ -1807,13 +1934,13 @@ def _materialized_param_set(
     With `conn`, the caller's open transaction is used: nothing is committed,
     rolled back or closed here."""
     if conn is not None:
-        return _resolve_param_set(conn, updates)
+        return _materialize_in(conn, updates)
     own = get_connection(db_path)
     try:
         # Completion and an optional edit are one write transaction. No other
         # parameter writer can be lost between our read and persistence.
         own.execute("BEGIN IMMEDIATE")
-        params = _resolve_param_set(own, updates)
+        params = _materialize_in(own, updates)
         own.commit()
         return params
     except Exception:
@@ -1823,7 +1950,7 @@ def _materialized_param_set(
         own.close()
 
 
-def _resolve_param_set(
+def _materialize_in(
     conn: sqlite3.Connection,
     updates: Optional[dict[str, float]],
 ) -> AnalysisParams:
@@ -1841,38 +1968,10 @@ def _resolve_param_set(
     owner = (str(owner_row[0]) if owner_row and owner_row[0]
              else DEFAULT_EXPERIMENTALIST)
 
-    def _profile(name: str) -> dict:
-        row = conn.execute(
-            "SELECT params_json FROM experimentalist_profiles "
-            "WHERE experimentalist = ?", (name,),
-        ).fetchone()
-        if row is None:
-            return {}
-        try:
-            value = json.loads(row[0])
-            return value if isinstance(value, dict) else {}
-        except (TypeError, ValueError):
-            return {}
-
-    profile = _profile(owner)
-    shared = {} if owner == DEFAULT_EXPERIMENTALIST else _profile(DEFAULT_EXPERIMENTALIST)
-    resolved: dict[str, float] = {}
-    for key, dflt in PARAM_DEFAULTS.items():
-        for src in (profile, shared):
-            try:
-                resolved[key] = float(src[key])
-                break
-            except (KeyError, TypeError, ValueError):
-                continue
-        else:
-            resolved[key] = float(dflt)
-    if not any("roi_inner_threshold_nm_per_nm" in src for src in (profile, shared)):
-        resolved["roi_inner_threshold_nm_per_nm"] = resolved["roi_threshold_nm_per_nm"]
-    for key, value in (updates or {}).items():
-        if key not in PARAM_KEYS:
-            raise KeyError(f"unknown analysis parameter: {key}")
-        resolved[key] = float(value)
-    params = AnalysisParams.from_mapping(resolved)
+    profile = _profile(conn, owner)
+    shared = ({} if owner == DEFAULT_EXPERIMENTALIST
+              else _profile(conn, DEFAULT_EXPERIMENTALIST))
+    params = _resolve_param_set(profile, shared, updates)
 
     # Preserve the profile's view settings and any future non-analysis
     # fields while filling/replacing only analysis keys.
@@ -2900,6 +2999,39 @@ def file_params_key_for(
 
 QUEUE_FRESHNESS = ("fresh", "stale", "new")
 
+FRESHNESS_LABEL = {"fresh": "up to date", "stale": "stale params",
+                   "new": "not analysed"}
+
+
+def _freshness_case(params_sql: str, code_sql: str) -> str:
+    """SQL CASE giving 'new', 'fresh' or 'stale' for an analysis_results row aliased ``r`` (LEFT JOINed, so no event row means ``r.params_json`` is NULL).
+
+    A result is up to date exactly when get_analysis_result would reuse it:
+    same parameters and same code version, and a code version that is not
+    None.  When the running code version is None nothing is up to date.
+    ``code_sql`` appears twice, so pass an expression, not a bare ``?``.
+    """
+    return (f"CASE WHEN r.params_json IS NULL THEN 'new' "
+            f"WHEN r.params_json = {params_sql} AND {code_sql} IS NOT NULL "
+            f"AND r.code_version = {code_sql} THEN 'fresh' "
+            f"ELSE 'stale' END")
+
+
+def _register_invols_key_suffix(conn: sqlite3.Connection) -> None:
+    """Give `conn` the SQL function invols_key_suffix(file_id): the text
+    cache_key appends to a file's parameter signature while an ensemble InvOLS
+    is applied to it, and '' for any other file.
+
+    A file analysed under an ensemble stores its results under that longer
+    signature, so a freshness test compares against signature || suffix.  The
+    suffix holds the divisor as Python's json writes it, which SQL cannot
+    reproduce, so it is computed here."""
+    suffix = {file_id: cache_key("", divisor)
+              for file_id, divisor in ensemble_divisors(None, conn=conn).items()}
+    conn.create_function("invols_key_suffix", 1,
+                         lambda file_id: suffix.get(file_id, ""),
+                         deterministic=True)
+
 
 def queue_freshness(
     params_json:  str,
@@ -2907,30 +3039,21 @@ def queue_freshness(
     db_path:      str = DEFAULT_DB_PATH,
 ) -> "dict[int, str]":
     """{file_id: 'fresh'|'stale'|'new'} for every row currently in the queue."""
+    case = _freshness_case("(SELECT params FROM run) || invols_key_suffix(q.file_id)",
+                           "(SELECT code FROM run)")
     conn = get_connection(db_path)
     try:
-        rows = conn.execute("""
-            SELECT q.file_id            AS file_id,
-                   r.params_json        AS stored_params,
-                   r.code_version       AS stored_code
+        _register_invols_key_suffix(conn)
+        rows = conn.execute(f"""
+            WITH run(params, code) AS (VALUES (?, ?))
+            SELECT q.file_id AS file_id, {case} AS state
             FROM   analysis_queue q
             LEFT JOIN analysis_results r
                    ON r.file_id = q.file_id AND r.analysis_type = 'event'
-        """).fetchall()
-        divisors = ensemble_divisors(None, conn=conn)
+        """, (params_json, code_version)).fetchall()
     finally:
         conn.close()
-
-    out: dict[int, str] = {}
-    for r in rows:
-        expected = cache_key(params_json, divisors.get(int(r["file_id"])))
-        if r["stored_params"] is None:
-            out[int(r["file_id"])] = "new"
-        elif r["stored_params"] == expected and r["stored_code"] == code_version:
-            out[int(r["file_id"])] = "fresh"
-        else:
-            out[int(r["file_id"])] = "stale"
-    return out
+    return {int(r["file_id"]): r["state"] for r in rows}
 
 
 def _now() -> str:

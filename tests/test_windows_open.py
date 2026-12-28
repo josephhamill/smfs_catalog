@@ -33,6 +33,7 @@ opens on an empty catalog of its own.
 """
 import os
 import sys
+import time
 
 import pytest
 import pyqtgraph as pg
@@ -288,10 +289,23 @@ def test_date_picker_dialog_lists_each_measured_date_with_its_file_count(analyse
     from smfs_catalog.date_picker_dialog import DatePickerDialog
     db_path, _, _, _ = analysed
     per_date = {d: DATES.count(d) for d in sorted(set(DATES))}
+    sigs, code = curve_analysis.owner_signatures(db_path)
+    states = db.day_states(sigs, code, db_path,
+                           curve_types=curve_analysis.analysable_curve_types())
+    assert states == {d: {"fresh": n, "stale": 0, "new": 0}
+                      for d, n in per_date.items()}
     dlg = _shown(DatePickerDialog(db_path))
     try:
+        deadline = time.monotonic() + 10
+        while not dlg._worker.isFinished() and time.monotonic() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        QApplication.processEvents()
         listed = [t for lw in dlg.findChildren(QListWidget) for t in _list_texts(lw)]
-        assert listed == [f"{d}    ({n} files)" for d, n in per_date.items()]
+        assert listed == [
+            "2026-01-01 · 3 files: 3 up to date · 0 stale params · 0 not analysed",
+            "2026-01-02 · 3 files: 3 up to date · 0 stale params · 0 not analysed",
+        ]
     finally:
         dlg.close()
 

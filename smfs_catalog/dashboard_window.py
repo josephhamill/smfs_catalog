@@ -119,15 +119,8 @@ _QUEUE_DERIVED = [(k, _vars.labelled(k)) for k in _QUEUE_DERIVED_KEYS]
 _ETA_COST_SAMPLES = 200
 _ETA_MAX_SAMPLE_S = 60.0
 
-_FRESHNESS_LABEL = {
-    "fresh": "up to date",
-    "stale": "stale params",
-    "new":   "not analysed",
-}
-
-
 def _freshness_text(freshness: dict, file_id) -> str:
-    return _FRESHNESS_LABEL.get(freshness.get(int(file_id)), "not analysed")
+    return _db.FRESHNESS_LABEL.get(freshness.get(int(file_id)), "not analysed")
 
 
 _QUEUE_COLUMNS_FIXED = [
@@ -693,7 +686,7 @@ class DashboardWindow(QMainWindow):
         df.addWidget(self._date_from_chk); df.addWidget(self._date_from)
         df.addWidget(self._date_to_chk);   df.addWidget(self._date_to)
         pick_btn = QPushButton("📅 Available…")
-        pick_btn.setToolTip("Show a calendar of dates that have data")
+        pick_btn.setToolTip("Show a calendar of the dates that have data, coloured by their analysis state")
         pick_btn.clicked.connect(self._on_pick_date)
         df.addWidget(pick_btn)
         bot.addWidget(date_box)
@@ -1637,7 +1630,7 @@ class DashboardWindow(QMainWindow):
             k = self._freshness.get(fid)
             if k in counts:
                 counts[k] += 1
-        parts = [f"{counts[k]:,} {_FRESHNESS_LABEL[k]}"
+        parts = [f"{counts[k]:,} {_db.FRESHNESS_LABEL[k]}"
                  for k in _db.QUEUE_FRESHNESS if counts[k]]
         return "  ·  ".join(parts)
 
