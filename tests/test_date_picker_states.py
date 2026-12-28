@@ -32,7 +32,7 @@ import weakref
 import pytest
 from PyQt6 import sip
 from PyQt6.QtCore import QDate, Qt
-from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QTableView
+from PyQt6.QtWidgets import QApplication, QGridLayout, QLabel, QPushButton, QTableView, QVBoxLayout
 
 from smfs_catalog import crashlog, curve_analysis, db, style
 from smfs_catalog.date_picker_dialog import (
@@ -543,6 +543,31 @@ def test_the_legend_names_the_four_states_in_order(catalog):
             assert text in texts
         positions = [texts.index(t) for t in wanted]
         assert positions == sorted(positions)
+        _wait_for_states(dlg)
+    finally:
+        _close(dlg)
+
+
+def test_the_dialog_says_each_file_is_judged_under_its_own_experimentalist(
+        catalog):
+    fresh_file(catalog, "f.ibw", "2026-03-01")
+    dlg = DatePickerDialog(catalog)
+    try:
+        wanted = ("Each file is judged under its own experimentalist's "
+                  "current parameters and the code now running.")
+        labels = [lbl for lbl in dlg.findChildren(QLabel)
+                  if lbl.text() == wanted]
+        assert len(labels) == 1, "the dialog does not say whose parameters judge a file"
+        note = labels[0]
+        side = next(lay for lay in dlg.findChildren(QVBoxLayout)
+                    if lay.indexOf(dlg._cal) >= 0)
+        legend = next(side.itemAt(i).layout() for i in range(side.count())
+                      if isinstance(side.itemAt(i).layout(), QGridLayout))
+        items = [side.itemAt(i) for i in range(side.count())]
+        order = [it.widget() if it.widget() is not None else it.layout()
+                 for it in items]
+        assert (order.index(dlg._cal) < order.index(note)
+                < order.index(legend))
         _wait_for_states(dlg)
     finally:
         _close(dlg)
