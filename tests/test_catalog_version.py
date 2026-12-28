@@ -78,7 +78,8 @@ BUILT_V130 = os.path.expanduser("~/.local/share/smfs_catalog/test_v1.3.0.db")
 # columns.  When the layout changes, the layout test fails: raise
 # db.CATALOG_VERSION, add the step that carries the version before it, and
 # record the new fingerprint here.
-LAYOUT = {1: "1b441cda936a3478ae5b30846ae353daef1a2ee7853a6a7165c0e376d6951de4"}
+LAYOUT = {1: "1b441cda936a3478ae5b30846ae353daef1a2ee7853a6a7165c0e376d6951de4",
+          2: "b59acbdf315851aff4fc226349d7c15ce395ce35a340c2b91e036a677a96e959"}
 
 
 def _digest(path):
@@ -126,11 +127,42 @@ def _unnumbered_v130_layout(tmp_path):
     """A catalog in v1.3.0's layout with no version number.
 
     It has watched_directories and files.directory_id, lacks substrate and
-    sample_prep, and holds one curve v1.3.0 typed force_extension.
+    sample_prep, has the tables distribution_fits and gmm_fits that v1.3.0
+    stored fits in, and holds one curve v1.3.0 typed force_extension.
     """
     path = _new(tmp_path, "older.db")
     con = sqlite3.connect(path)
     with con:
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS distribution_fits (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                variable        TEXT    NOT NULL,
+                units           TEXT    NOT NULL DEFAULT '',
+                n_values        INTEGER NOT NULL,
+                n_peaks         INTEGER NOT NULL,
+                model_label     TEXT    NOT NULL,
+                params_json     TEXT    NOT NULL,
+                gof_json        TEXT    NOT NULL,
+                fit_config_json TEXT    NOT NULL DEFAULT '{}',
+                created_at      TEXT    NOT NULL,
+                experimentalist TEXT    NOT NULL DEFAULT ''
+            )""")
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS gmm_fits (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                x_variable      TEXT    NOT NULL,
+                y_variable      TEXT    NOT NULL,
+                n_values        INTEGER NOT NULL,
+                k_components    INTEGER NOT NULL,
+                cov_type        TEXT    NOT NULL,
+                means_json      TEXT    NOT NULL,
+                covs_json       TEXT    NOT NULL,
+                weights_json    TEXT    NOT NULL,
+                gof_json        TEXT    NOT NULL,
+                fit_config_json TEXT    NOT NULL DEFAULT '{}',
+                created_at      TEXT    NOT NULL,
+                experimentalist TEXT    NOT NULL DEFAULT ''
+            )""")
         con.execute("ALTER TABLE files DROP COLUMN substrate")
         con.execute("ALTER TABLE files DROP COLUMN sample_prep")
         con.execute("CREATE TABLE watched_directories (id INTEGER PRIMARY KEY, path TEXT)")
