@@ -490,7 +490,6 @@ DAY_STATE_COLOUR: dict[str, str] = {
 }
 
 # Fit-table row states (dist_fit_window / gmm_fit_window held identical copies).
-TABLE_TINT_SAVED  = "#e8f4e8"   # pale green — persisted to the DB
 TABLE_TINT_BEST   = "#d4edda"   # green      — best AICc
 TABLE_TINT_RECENT = "#fff3cd"   # yellow     — most recent
 
