@@ -44,7 +44,7 @@ KEEP = [
     "meta",
 ]
 # Derived/session tables recreated by the schema copy but left EMPTY:
-#   analysis_results, event_histograms, distribution_fits, gmm_fits, analysis_queue
+#   analysis_results, event_histograms, analysis_queue
 
 
 def main(old: str, new: str) -> None:
@@ -98,8 +98,8 @@ def main(old: str, new: str) -> None:
     old_mb = os.path.getsize(old) / 1e6
     new_mb = os.path.getsize(new) / 1e6
     print(f"\nDone.  {old}: {old_mb:,.0f} MB  ->  {new}: {new_mb:,.0f} MB")
-    print("Derived tables (analysis_results, event_histograms, distribution_fits,")
-    print("gmm_fits, analysis_queue) are EMPTY in the new DB.")
+    print("Derived tables (analysis_results, event_histograms,")
+    print("analysis_queue) are EMPTY in the new DB.")
     print("Verify, then rename it over the original, then reprocess.")
 
 

@@ -10,12 +10,11 @@
 
 What is checked: with no range set, the bins are numpy's own; a narrowed range
 counts the values it leaves out instead of piling them into the end bars, and
-an export over the full range keeps a rare outlier; the saved fit records the
-range it was fitted on; a person may ask for any number of bins, and no window
-applies a bin-count rule of its own; a starting guess moves only the starting
-point, the fit may walk away from it, and no parameter is ever held fixed;
-fitted components are numbered left to right, so "component 1" is the same peak
-every time.
+an export over the full range keeps a rare outlier; a person may ask for any
+number of bins, and no window applies a bin-count rule of its own; a starting
+guess moves only the starting point, the fit may walk away from it, and no
+parameter is ever held fixed; fitted components are numbered left to right, so
+"component 1" is the same peak every time.
 """
 
 from __future__ import annotations
@@ -91,20 +90,6 @@ def test_an_inverted_range_falls_back_rather_than_inventing_edges(values):
     bins = hb.user_bins(values, 20, 200.0, 50.0)
     assert bins is not None and bins.n_bins == 20
     assert bins.range_lo < bins.range_hi
-
-
-@pytest.mark.parametrize("normalized", [True, False])
-def test_fit_config_json_records_the_normalized_flag_and_the_range_provenance(normalized):
-    import json
-    pytest.importorskip("PyQt6")
-    from smfs_catalog import dist_fit_window
-    f = {"n_bins": 20, "range_lo": 1.0, "range_hi": 9.0, "range_is_auto": False,
-         "n_excluded_by_range": 3, "starts": [[1.0, 2.0]]}
-    cfg = json.loads(dist_fit_window._fit_config_json(f, normalized))
-    assert cfg["normalized"] is normalized
-    assert cfg["n_excluded_by_range"] == 3
-    assert cfg["user_peak_starts"] == [[1.0, 2.0]]
-    assert (cfg["n_bins"], cfg["range_lo"], cfg["range_hi"]) == (20, 1.0, 9.0)
 
 
 # ── Histogram (c) ceilings ──────────────────────────────────────────────────────
