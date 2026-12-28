@@ -289,8 +289,10 @@ values you type.**
 - **E3** `test_class_lineplot_window.py`: the non-events window could show the
   wrong curves, or count a deflection histogram twice.
 - **E4** `test_decomposition_window_interactions.py`: a decomposition control
-  could move without saving or redrawing, or the invOLS shaded region could
-  cover other samples than the fit uses.
+  could move without saving or redrawing, the invOLS shaded region could
+  cover other samples than the fit uses, the drag tip could reach the InvOLS
+  window's boxes, or an applied ensemble could hide the bands or name the
+  wrong InvOLS.
 - **E5** `test_mean_curve_window.py`: the mean curve could sit off the bin
   centres, or overlays change colour.
 - **E6** `test_explore_events_drop_reasons.py`: Explore Events could drop
@@ -346,7 +348,7 @@ values you type.**
 - **E27** `test_dashboard_invols.py`: the dashboard could open a second
   InvOLS window, show a wrong "InvOLS source", leave the queue stale after
   Apply, or the InvOLS window and the curve view could stop following each
-  other's fit settings.
+  other's fit settings, the curve view's pink band included.
 
 **F. Exports: what leaves the app.**
 

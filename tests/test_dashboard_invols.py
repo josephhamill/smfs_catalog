@@ -506,3 +506,64 @@ def test_a_second_click_with_an_unchanged_scope_keeps_a_drawn_box(env):
     click_invols_button(env)
     assert invols_windows() == [win]
     assert plot.box() == box
+
+
+# ── the curve view's pink band and the window ───────────────────────────────
+
+def _curve_view_with_curve(e):
+    """The curve view's fit window showing a curve, linked to the InvOLS window."""
+    from curve_factory import make_curve
+    viewer = _open_curve_view(e)
+    decomp = viewer._decomp_win
+    decomp.update_curve(make_curve("one_rupture"))
+    g.pump()
+    assert decomp._n_appr > 0
+    return decomp
+
+
+def test_dropping_the_pink_band_sets_the_window_boxes_and_turns_its_points_hollow(env):
+    """If this failed, a band dragged in the curve view would leave the InvOLS
+    window showing the old offset and window, and its readout and Apply would
+    use points fitted under settings no longer in force without saying so."""
+    from smfs_catalog.decomposition_window import _region_from_invols
+    decomp = _curve_view_with_curve(env)
+    win = open_window(env)
+    win.set_method("all")
+    g.pump()
+    plot = g.plot_of(win)
+    assert len(g.points(plot)) == 3 and all(g.is_filled(p) for p in g.points(plot))
+    controls = g.controls_of(win)
+    old = (controls.offset_pts(), controls.window_pts())
+    new = (old[0] + 40, old[1] + 30)
+
+    decomp._invols_region.setRegion(
+        _region_from_invols(decomp._n_appr, new[0], new[1]))
+    g.pump(5)
+
+    assert (decomp._invols_offset_spinbox.value(),
+            decomp._invols_window_spinbox.value()) == new
+    assert (controls.offset_pts(), controls.window_pts()) == new
+    assert len(g.points(plot)) == 3
+    assert not any(g.is_filled(p) for p in g.points(plot))
+    assert win.readout().n == 0
+
+
+def test_changing_the_windows_offset_moves_the_pink_band_and_sets_the_curve_view_boxes(env):
+    """If this failed, typing an offset in the InvOLS window would leave the
+    curve view's band drawn over samples the fit no longer uses, so the band
+    would show Joseph a fit region that is not the one in force."""
+    from smfs_catalog.decomposition_window import _region_from_invols
+    decomp = _curve_view_with_curve(env)
+    win = open_window(env)
+    controls = g.controls_of(win)
+    n = decomp._n_appr
+    new_offset = controls.offset_pts() + 35
+    window = controls.window_pts()
+
+    controls.offset_spinbox.setValue(new_offset)
+    g.pump(5)
+
+    assert decomp._invols_region.getRegion() == _region_from_invols(
+        n, new_offset, window)
+    assert decomp._invols_offset_spinbox.value() == new_offset
+    assert decomp._invols_window_spinbox.value() == window
