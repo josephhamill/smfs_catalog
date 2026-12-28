@@ -17,8 +17,9 @@
 # dialog opens at once with the file counts; a background thread then works
 # out the analysis state of each day's files (up to date, stale params, not
 # analysed) and the list lines, the calendar's day colours and tooltips show
-# it, with a legend under the calendar.  Closing or destroying the dialog
-# cancels that thread and waits for it.
+# it; under the calendar, a sentence says how files are judged, above a
+# legend of the colours.  Closing or destroying the dialog cancels that
+# thread and waits for it.
 
 from __future__ import annotations
 
@@ -42,6 +43,8 @@ from .qt_utils import fit_on_screen, report_handled
 _PROGRESS_STEPS = 1000
 
 _WORKING = "Working out each day's analysis state…"
+_RULE = ("Each file is judged under its own experimentalist's current "
+         "parameters and the code now running.")
 _LEFT_OUT = ("only files left out (unusable, duplicate, or a type the app "
              "does not analyse)")
 
@@ -205,6 +208,10 @@ class DatePickerDialog(QDialog):
 
         side = QVBoxLayout()
         side.addWidget(self._cal)
+        rule = QLabel(_RULE)
+        rule.setStyleSheet(style.qss_text())
+        rule.setWordWrap(True)
+        side.addWidget(rule)
         side.addLayout(self._legend())
         self._status = QLabel(_WORKING)
         self._status.setWordWrap(True)
