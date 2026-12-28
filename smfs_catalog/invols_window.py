@@ -250,6 +250,7 @@ class InvolsWindow(QMainWindow):
         # settled at the real width, the height drops to what was asked for,
         # or to what the window needs if that is more. Each step lowers the
         # minimum height, so it repeats until the height stops changing.
+        QApplication.sendPostedEvents(None, 0)
         for _ in range(_SETTLE_STEPS):
             target = max(self._opening_height, self.minimumSizeHint().height())
             if self.height() <= target:
@@ -300,16 +301,17 @@ class InvolsWindow(QMainWindow):
         row.addStretch(1)
         return row
 
-    def _build_middle(self) -> QVBoxLayout:
-        # The choices sit side by side and the readout under them, so the
-        # explanations use the window's width rather than its height.
-        row = QVBoxLayout()
-        row.addWidget(self._build_choices())
+    def _build_middle(self) -> QHBoxLayout:
+        # The choices sit side by side and the readout beside them, so the
+        # explanations and the readout use the window's width rather than its
+        # height, and a long readout does not raise the minimum height.
+        row = QHBoxLayout()
+        row.addWidget(self._build_choices(), 1)
         self._readout_label = QLabel()
         self._readout_label.setWordWrap(True)
         self._readout_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
-        row.addWidget(self._readout_label)
+        row.addWidget(self._readout_label, 1, Qt.AlignmentFlag.AlignTop)
         return row
 
     def _build_choices(self) -> QGroupBox:
@@ -364,9 +366,9 @@ class InvolsWindow(QMainWindow):
         row = QHBoxLayout()
         row.addWidget(self._apply_button)
         row.addWidget(self._note_label(_APPLY_NOTE), 1)
-        layout.addLayout(row)
         self._status_label = self._note_label()
-        layout.addWidget(self._status_label)
+        row.addWidget(self._status_label, 1)
+        layout.addLayout(row)
 
     # -- the public contract ---------------------------------------------
 
