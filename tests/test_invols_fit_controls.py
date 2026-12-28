@@ -547,8 +547,12 @@ def test_a_failing_label_does_not_crash_the_redraw(
     assert xs is not None and len(xs) > 0
 
 
-def test_a_failing_label_clears_text_and_tooltip_after_a_good_one(
+def test_a_failing_label_shows_the_error_in_place_of_the_last_good_one(
         catalog, open_windows, monkeypatch):
+    from smfs_catalog import crashlog
+    logged = []
+    monkeypatch.setattr(
+        crashlog, "log_handled", lambda ctx, exc: logged.append((ctx, exc)))
     win = _window(catalog[0], open_windows)
     assert "InvOLS in use" in _shown(win, _curve())     # a good label first
     assert win._invols_label.toolTip()
@@ -557,8 +561,12 @@ def test_a_failing_label_clears_text_and_tooltip_after_a_good_one(
         raise RuntimeError("label failed")
     monkeypatch.setattr(invols_store, "curve_label", boom)
     win.update_curve(_curve())
-    assert win._invols_label.text() == ""
-    assert win._invols_label.toolTip() == ""
+    text = win._invols_label.text()
+    assert text.startswith("InvOLS label failed: RuntimeError: label failed")
+    assert "InvOLS in use" not in text
+    assert win._invols_label.toolTip() == text
+    assert [(ctx, type(exc), str(exc)) for ctx, exc in logged] == [
+        ("InvOLS label", RuntimeError, "label failed")]
 
 
 # ── a redraw must not discard a value still being typed ──────────────────────
