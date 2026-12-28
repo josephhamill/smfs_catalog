@@ -12,11 +12,6 @@ from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass, fields
 
 
-def onset_hysteresis_limit(threshold_nm: float) -> float:
-    """The widest hysteresis whose top stays at or below 0 nm."""
-    return max(0.0, -float(threshold_nm))
-
-
 @dataclass(frozen=True)
 class AnalysisParams(Mapping[str, float]):
     """One validated parameter snapshot; the inner ROI tier never exceeds outer."""
@@ -73,11 +68,9 @@ class AnalysisParams(Mapping[str, float]):
             converted["roi_inner_threshold_nm_per_nm"],
             converted["roi_threshold_nm_per_nm"],
         )
-        # The hysteresis band's top (threshold + hysteresis) never goes above 0 nm.
-        converted["roi_onset_hysteresis_nm"] = min(
-            max(converted["roi_onset_hysteresis_nm"], 0.0),
-            onset_hysteresis_limit(converted["roi_onset_threshold_nm"]),
-        )
+        # The hysteresis is a width: a negative one is read as 0.
+        converted["roi_onset_hysteresis_nm"] = max(
+            converted["roi_onset_hysteresis_nm"], 0.0)
         return cls(**converted)
 
     def as_dict(self) -> dict[str, float | int]:

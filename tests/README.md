@@ -302,8 +302,8 @@ values you type.**
 - **E21** `test_variable_descriptions.py`: a variable or a control could be
   offered with no explanation of what it is.
 - **E22** `test_roi_onset_hysteresis.py`: the hysteresis band could be hidden,
-  drawn at the wrong place, allowed above 0 nm, saved under the wrong person,
-  or ignored by the computation.
+  drawn at the wrong place, limited by the onset threshold, saved under the
+  wrong person, or ignored by the computation.
 
 **F. Exports: what leaves the app.**
 

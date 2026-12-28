@@ -24,9 +24,9 @@ What is checked:
 (d) A hysteresis of 0 gives exactly the onsets the search gave before
     hysteresis existed, on 2 000 random signals, including ranges that lie
     outside the curve.
-(e) The hysteresis is an analysis parameter: 0 by default, kept inside 0 to
-    the magnitude of a negative onset threshold, and lowered when the
-    threshold's magnitude is lowered.
+(e) The hysteresis is an analysis parameter: 0 by default, never below 0, and
+    otherwise kept as set, whatever the onset threshold: the band's top may go
+    above 0 nm, and changing the threshold leaves the hysteresis alone.
 (f) The hysteresis reaches the stage parameters (and so the cache key of the
     ROI stage) and the event parameters; the detector settings default to 0.
 (g) The event search and the event builder use the hysteresis and find the
@@ -188,30 +188,30 @@ def test_negative_hysteresis_is_limited_to_zero():
     assert p.roi_onset_hysteresis_nm == 0.0
 
 
-def test_hysteresis_above_the_threshold_magnitude_is_limited_to_it():
+def test_hysteresis_above_the_threshold_magnitude_is_kept():
     p = AnalysisParams.from_mapping(
         {"roi_onset_threshold_nm": -0.2, "roi_onset_hysteresis_nm": 0.5})
-    assert p.roi_onset_hysteresis_nm == pytest.approx(0.2)
+    assert p.roi_onset_hysteresis_nm == pytest.approx(0.5)
 
 
-def test_hysteresis_inside_the_range_is_kept():
+def test_hysteresis_below_the_threshold_magnitude_is_kept():
     p = AnalysisParams.from_mapping(
         {"roi_onset_threshold_nm": -0.2, "roi_onset_hysteresis_nm": 0.1})
     assert p.roi_onset_hysteresis_nm == pytest.approx(0.1)
 
 
 @pytest.mark.parametrize("thr", [0.0, 0.3])
-def test_hysteresis_is_zero_when_the_threshold_is_not_negative(thr):
+def test_hysteresis_is_kept_when_the_threshold_is_not_negative(thr):
     p = AnalysisParams.from_mapping(
         {"roi_onset_threshold_nm": thr, "roi_onset_hysteresis_nm": 0.1})
-    assert p.roi_onset_hysteresis_nm == 0.0
+    assert p.roi_onset_hysteresis_nm == pytest.approx(0.1)
 
 
-def test_lowering_the_threshold_magnitude_lowers_the_hysteresis():
+def test_raising_the_threshold_leaves_the_hysteresis_alone():
     p = AnalysisParams.from_mapping(
         {"roi_onset_threshold_nm": -0.2, "roi_onset_hysteresis_nm": 0.1})
-    q = p.with_update("roi_onset_threshold_nm", -0.05)
-    assert q.roi_onset_hysteresis_nm == pytest.approx(0.05)
+    q = p.with_update("roi_onset_threshold_nm", 0.0)
+    assert q.roi_onset_hysteresis_nm == pytest.approx(0.1)
 
 
 # (f)

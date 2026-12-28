@@ -25,8 +25,7 @@
 #   - translucent band over the post-snap-off mask region (excluded from search;
 #     hidden when no snap-off was found)
 #   - deflection panel: translucent orange hysteresis band from the onset
-#     threshold up to threshold + hysteresis (hidden at width 0; its top never
-#     goes above 0 nm)
+#     threshold up to threshold + hysteresis (hidden at width 0)
 #   - per ROI: onset (orange dash) / return (orange dot) boundary lines
 #   - per rupture: a vertical line, GREEN for the outer/terminal rupture that
 #     opened the ROI, MAGENTA for any inner sub-event rupture inside it — see
@@ -72,7 +71,6 @@ from PyQt6.QtWidgets import (
 
 from .curve_loader import ForceCurve, load_force_curve
 from . import db as _db
-from .analysis_params import onset_hysteresis_limit
 from . import quantities as _quant
 from .models import CHAIN_MODEL_BY_IDX, CHAIN_MODELS
 from .muggeo_segmented import TOLERANCES as MUGGEO_TOLERANCES
@@ -276,15 +274,14 @@ class ROIWindow(QWidget):
         ctrl.addWidget(LabeledControl("Onset threshold:", self._spin_onset))
 
         self._spin_onset_hysteresis = QDoubleSpinBox()
-        self._spin_onset_hysteresis.setRange(
-            0.0, onset_hysteresis_limit(self._onset_threshold_nm))
+        self._spin_onset_hysteresis.setRange(0.0, _quant.SPIN_REAL_MAX)
         _quant.configure_spinbox(self._spin_onset_hysteresis, "roi_onset_hysteresis_nm")
         self._spin_onset_hysteresis.setValue(self._onset_hysteresis_nm)
         self._spin_onset_hysteresis.setToolTip(
             "Hysteresis above the onset threshold, in nm. Inside a dip, the "
             "level must climb to threshold + hysteresis to end it; the onset "
             "is where it last crossed the threshold on that climb. 0 = the "
-            "threshold line alone. Threshold + hysteresis cannot go above 0 nm.")
+            "threshold line alone.")
         self._spin_onset_hysteresis.editingFinished.connect(self._commit_onset_hysteresis)
         ctrl.addWidget(LabeledControl("Onset hysteresis:", self._spin_onset_hysteresis))
 
@@ -707,11 +704,7 @@ class ROIWindow(QWidget):
                 roi_inner_threshold_nm_per_nm=self._inner_threshold_nm_per_nm,
                 roi_post_snapoff_mask_nm=self._post_snapoff_mask_nm,
                 roi_onset_threshold_nm=self._onset_threshold_nm,
-                # The stored width may exceed this window's own limit; the
-                # band's top must not go above 0 nm in the computation.
-                roi_onset_hysteresis_nm=min(
-                    self._onset_hysteresis_nm,
-                    onset_hysteresis_limit(self._onset_threshold_nm)),
+                roi_onset_hysteresis_nm=self._onset_hysteresis_nm,
                 roi_detector_mode_idx=MODE_TO_STORED_IDX[self._detector_mode],
                 roi_prominence=self._prominence,
                 roi_min_distance_pts=self._distance_pts,
@@ -1123,10 +1116,6 @@ class ROIWindow(QWidget):
         self._muggeo_restarts_idx = int(_f("muggeo_restarts_idx",
                                            self._muggeo_restarts_idx))
 
-        # The box's maximum first: a value above it would be clipped.
-        with signals_blocked(self._spin_onset_hysteresis):
-            self._spin_onset_hysteresis.setMaximum(
-                onset_hysteresis_limit(self._onset_threshold_nm))
         for w, val in (
             (self._spin_onset_hysteresis, self._onset_hysteresis_nm),
             (self._spin_window,    self._window_pts),
@@ -1303,26 +1292,13 @@ class ROIWindow(QWidget):
 
     def _commit_onset(self) -> None:
         self._onset_threshold_nm = float(self._spin_onset.value())
-        # The band's top cannot go above 0 nm: follow the new threshold.
-        limit = onset_hysteresis_limit(self._onset_threshold_nm)
-        with signals_blocked(self._spin_onset_hysteresis):
-            self._spin_onset_hysteresis.setMaximum(limit)
-        if self._onset_hysteresis_nm > limit:
-            self._onset_hysteresis_nm = limit
-            with signals_blocked(self._spin_onset_hysteresis):
-                self._spin_onset_hysteresis.setValue(limit)
-            _db.update_analysis_param('roi_onset_hysteresis_nm', float(limit), self._db_path)
         _db.update_analysis_param('roi_onset_threshold_nm', float(self._onset_threshold_nm), self._db_path)
         self._save_user_profile()
         self._sync_hysteresis_band()
         self._recompute_current()
 
     def _commit_onset_hysteresis(self) -> None:
-        limit = onset_hysteresis_limit(self._onset_threshold_nm)
-        width = max(0.0, min(limit, float(self._spin_onset_hysteresis.value())))
-        if width != self._spin_onset_hysteresis.value():
-            with signals_blocked(self._spin_onset_hysteresis):
-                self._spin_onset_hysteresis.setValue(width)
+        width = float(self._spin_onset_hysteresis.value())
         self._onset_hysteresis_nm = width
         _db.update_analysis_param('roi_onset_hysteresis_nm', float(width), self._db_path)
         self._save_user_profile()
@@ -1336,7 +1312,7 @@ class ROIWindow(QWidget):
     def _sync_hysteresis_band(self, thr: float | None = None) -> None:
         """Place the hysteresis band at thr (default: the threshold) and hide it at width 0."""
         thr = self._onset_threshold_nm if thr is None else float(thr)
-        w = min(self._onset_hysteresis_nm, onset_hysteresis_limit(thr))
+        w = self._onset_hysteresis_nm
         if w <= 0:
             self._hysteresis_band.setVisible(False)
             return
