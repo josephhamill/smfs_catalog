@@ -33,6 +33,7 @@ from .invols_stats import (
 )
 from .qt_utils import fit_on_screen
 from .scope import scope_paths
+from .widgets import keep_minimum_height
 
 _CHOICES = (
     ("own", "Each trace's own fit",
@@ -253,6 +254,7 @@ class InvolsWindow(QMainWindow):
         notes.addWidget(self._no_time_label, 1)
         layout.addLayout(notes)
         self._build_apply(layout)
+        keep_minimum_height(root)
         self.setCentralWidget(root)
 
     @staticmethod

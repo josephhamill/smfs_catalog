@@ -1275,11 +1275,10 @@ class DecompositionWindow(QWidget):
                 curve.path, own_slope, curve.inv_ols_nm_v, self._db_path,
                 own_rms)
         except Exception as exc:
-            # Logged to the crash log; the label is cleared so a stale value
-            # from the previous curve is not left standing.
-            report_handled(lambda _message: (
-                self._invols_label.setText(""),
-                self._invols_label.setToolTip("")), "InvOLS label", exc)
+            def show(message: str) -> None:
+                self._invols_label.setText(message)
+                self._invols_label.setToolTip(message)
+            report_handled(show, "InvOLS label", exc)
             return
         self._invols_label.setText(text)
         self._invols_label.setToolTip(text)
