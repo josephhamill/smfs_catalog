@@ -15,9 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QButtonGroup, QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
+    QApplication, QButtonGroup, QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
     QPushButton, QRadioButton, QVBoxLayout, QWidget,
 )
 
@@ -34,6 +34,9 @@ from .invols_stats import (
 from .qt_utils import fit_on_screen
 from .scope import scope_paths
 from .widgets import keep_minimum_height
+
+# Repeats of the height settling at the first show: it converges in two or three.
+_SETTLE_STEPS = 5
 
 _CHOICES = (
     ("own", "Each trace's own fit",
@@ -231,6 +234,29 @@ class InvolsWindow(QMainWindow):
         self._build()
         self._reload()
         fit_on_screen(self, 980, 820)
+        self._opening_height = self.height()
+        self._settled = False
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if not self._settled:
+            self._settled = True
+            QTimer.singleShot(0, self._settle_height)
+
+    def _settle_height(self) -> None:
+        # fit_on_screen asked for a width below the window's minimum width, so
+        # the wrapped explanations were measured narrow and set a minimum
+        # height that Qt kept after widening the window. Once the layout has
+        # settled at the real width, the height drops to what was asked for,
+        # or to what the window needs if that is more. Each step lowers the
+        # minimum height, so it repeats until the height stops changing.
+        for _ in range(_SETTLE_STEPS):
+            target = max(self._opening_height, self.minimumSizeHint().height())
+            if self.height() <= target:
+                return
+            self.resize(self.width(), target)
+            QApplication.sendPostedEvents(None, 0)
+            QApplication.processEvents()
 
     # -- building --------------------------------------------------------
 
