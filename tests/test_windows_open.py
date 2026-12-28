@@ -9,13 +9,13 @@
 """
 Each of these windows and dialogs opens on a catalog of analysed curves and
 shows that catalog's data: the force spectrum, the categorical statistics, the
-WLC fit viewer, the isoforce viewer, the InvOLS window, and the Add data, Remove files, Repoint,
-Define metadata and Date picker dialogs.  A window that raises when it opens,
-or opens empty, fails here; so does one that, showing that data, cannot be
-made small enough for a laptop screen (laptop_screen.py, the screen
-test_window_sizing.py holds the other windows to).  That check runs at the text
-size drawn here, and on Linux again with all text 2.25 times as wide, as
-Windows draws it.  The FFT window is left
+WLC fit viewer, the isoforce viewer, the InvOLS window, and the Add data,
+Remove files, Repoint, Define metadata and Date picker dialogs.  A window
+that raises when it opens, or opens empty, fails here; so does one that,
+showing that data, cannot be made small enough for a laptop screen
+(laptop_screen.py, the screen test_window_sizing.py holds the other windows
+to).  That check runs at the text size drawn here, and on Linux again with
+all text 2.25 times as wide, as Windows draws it.  The FFT window is left
 out on purpose: the owner calls it vestigial.
 
 The catalog is made once for the whole file, by the app's own code.  Six files
@@ -415,7 +415,8 @@ def test_the_window_fits_a_laptop_screen_with_its_rows_and_labels_wrapped(
 
 @pytest.mark.parametrize("scale", TEXT_SCALES)
 @pytest.mark.parametrize("name", ["WlcViewWindow", "IsoforceWindow", "AddDataDialog",
-                                  "ClassLinePlotWindow", "VariableStatsWindow"])
+                                  "ClassLinePlotWindow", "VariableStatsWindow",
+                                  "InvolsWindow"])
 def test_nothing_is_drawn_over_or_clipped_at_the_opening_or_the_smallest_size(
         name, scale, analysed, curve_files, catalog):
     with laptop_screen.text_scaled(scale):
