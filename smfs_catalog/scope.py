@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from . import db as _db
 from .file_filter import FileFilter
 
 
@@ -53,3 +54,9 @@ def scope_to_query(scope: dict) -> FileFilter:
         usable=not bool(scope.get("only_unusable")),
         unique=not bool(scope.get("only_duplicates")),
     )
+
+
+def scope_paths(scope: dict, db_path: str) -> list[str]:
+    """The path of every file the scope selects."""
+    rows = _db.list_files(db_path, scope_to_query(scope))
+    return [row["path"] for row in rows]

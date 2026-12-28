@@ -43,6 +43,7 @@ import numpy as np
 from . import db as _db
 from .analysis_params import AnalysisParams
 from .curve_loader import LoadError, UnusableCurveError, load_force_curve
+from .invols_stats import own_transform_nm_v, usable_instrument
 from .provenance import cache_version
 
 
@@ -451,6 +452,30 @@ def _fit_invols(curve, p) -> _Invols:
     return out
 
 
+def _ensemble_in_force(cache: CacheContext | None) -> bool:
+    """True when an ensemble invOLS is applied to the cache's file."""
+    return (cache is not None and cache.db_path is not None
+            and cache.file_id is not None
+            and _db.file_ensemble_divisor(cache.file_id, cache.db_path, cache.conn)
+            is not None)
+
+
+def _put_own_transform(curve, p, cache: CacheContext | None, slope: float,
+                       failed: bool = False) -> None:
+    """Write the file's own Transform InvOLS from `slope`, unless an ensemble
+    is in force.  A failed fit writes it (as NULL) only when the instrument
+    value is unusable too, so a usable instrument value is not overwritten."""
+    if not can_use_cache(cache):
+        return
+    if failed and usable_instrument(curve.inv_ols_nm_v):
+        return
+    _db.write_own_transform_unless_ensemble(
+        _db.OwnTransformRow(
+            cache.file_id, own_transform_nm_v(curve.inv_ols_nm_v, slope),
+            p.params_invols, cache.code_ver),
+        cache.db_path, cache.conn)
+
+
 def _invols_stage(curve, p, cache: CacheContext | None) -> _Invols:
     """
     invOLS fit (params_invols). Approach-only (curve.piezo_appr / the
@@ -459,25 +484,42 @@ def _invols_stage(curve, p, cache: CacheContext | None) -> _Invols:
     Computed and stored for every curve that gets this far, event or not: it
     is a calibration fit, unlike the event-only landmarks, which are gated on
     a validated event. `dc` is set only when this call decomposed the curve.
+
+    The file's own Transform InvOLS is written beside the fit.  When an
+    ensemble invOLS is in force for the file, the curve is converted with the
+    ensemble, so a failed or degenerate own fit gives a NaN slope instead of
+    stopping the analysis.
     """
+    ensemble = _ensemble_in_force(cache)
     cached = cache_get_multi(cache, _IOL_KEYS, p.params_invols)   # one round-trip
     # Same completeness requirement as the baseline: a bare invols_slope row
     # cached before the diagnostic fields existed would otherwise be a
     # permanent cache hit that never backfills them.
     if all(k in cached for k in _IOL_KEYS):
-        return _Invols(
+        iol = _Invols(
             float(cached["invols_slope"]), float(cached["invols_intercept"]),
             float(cached["invols_rms"]), int(cached["invols_fit_lo_idx"]),
             int(cached["invols_fit_hi_idx"]), None,
         )
-    iol = _fit_invols(curve, p)
-    cache_put_multi(cache, {
-        "invols_slope":      float(iol.slope),
-        "invols_intercept":  float(iol.intercept),
-        "invols_rms":        float(iol.rms),
-        "invols_fit_lo_idx": float(iol.fit_lo_idx),
-        "invols_fit_hi_idx": float(iol.fit_hi_idx),
-    }, p.params_invols)
+    else:
+        try:
+            iol = _fit_invols(curve, p)
+        except CurveAnalysisError:
+            # Asked again: an ensemble applied while this curve was fitting
+            # still counts.
+            if not (ensemble or _ensemble_in_force(cache)):
+                _put_own_transform(curve, p, cache, _NAN, failed=True)
+                raise
+            return _Invols(_NAN, None, None, None, None, None)
+        cache_put_multi(cache, {
+            "invols_slope":      float(iol.slope),
+            "invols_intercept":  float(iol.intercept),
+            "invols_rms":        float(iol.rms),
+            "invols_fit_lo_idx": float(iol.fit_lo_idx),
+            "invols_fit_hi_idx": float(iol.fit_hi_idx),
+        }, p.params_invols)
+    if not np.isnan(iol.slope):
+        _put_own_transform(curve, p, cache, iol.slope)
     return iol
 
 
@@ -743,8 +785,9 @@ def _lane_force_extension(
     # If a verdict was already cached under this exact parameter signature and
     # scientific-method version, the file is up to date. Return it WITHOUT loading the curve
     # — no disk read, no recompute, no writes.  (Stored as 1.0=event / 0.0=non_event.)
+    file_key = _db.file_params_key_for(file_id, p.all_params, db_path, conn=conn)
     cached_verdict = _db.get_analysis_result(
-        file_id, "event", p.all_params, code_ver, db_path, conn=conn
+        file_id, "event", file_key, code_ver, db_path, conn=conn
     )
     if cached_verdict is not None:
         if _db.load_analysis_params(db_path).revision != param_set.revision:
@@ -784,7 +827,9 @@ def _lane_force_extension(
     # A UI edit is immediately visible to new work, but never injected into a
     # calculation already in flight.  If this curve finished under an older
     # snapshot, rerun before publishing its verdict/current event map.
-    if _db.load_analysis_params(db_path).revision != param_set.revision:
+    if (_db.load_analysis_params(db_path).revision != param_set.revision
+            or _db.file_params_key_for(
+                file_id, p.all_params, db_path, conn=conn) != file_key):
         return _lane_force_extension(file_id, path, db_path, conn=conn)
 
     # A non_event still purges the legacy rupture_force_pn row, if any — see
@@ -800,7 +845,9 @@ def _lane_force_extension(
             param_set=param_set,
         )
 
-    if _db.load_analysis_params(db_path).revision != param_set.revision:
+    if (_db.load_analysis_params(db_path).revision != param_set.revision
+            or _db.file_params_key_for(
+                file_id, p.all_params, db_path, conn=conn) != file_key):
         return _lane_force_extension(file_id, path, db_path, conn=conn)
 
     # The curve is already in memory on this path, so its deflection histogram
@@ -814,7 +861,7 @@ def _lane_force_extension(
     _db.write_analysis_result(
         file_id, "event",
         1.0 if result.event else 0.0,
-        p.all_params, code_ver, db_path, conn=conn,
+        file_key, code_ver, db_path, conn=conn,
     )
     return result.verdict, False
 

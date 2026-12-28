@@ -32,6 +32,8 @@ from .widgets import FlowLayout, LabeledControl, SampleMarksToggle, keep_minimum
 from .navigator_bar import WorkerNavBar
 from .provenance import cache_version
 from . import sample_marks
+from . import invols_store as _invols_store
+from .invols_fit_controls import InvolsFitControls
 from . import variables as _vars
 from . import style
 from .qt_utils import (
@@ -366,40 +368,16 @@ class DecompositionWindow(QWidget):
         ctrl_layout.addWidget(LabeledControl(
             "Baseline width:", self._anchor_spinbox, self._baseline_label))
 
-        self._invols_offset_spinbox = QSpinBox()
-        self._invols_offset_spinbox.setRange(0, _quant.SPIN_INT_MAX)
-        _quant.configure_spinbox(self._invols_offset_spinbox, "invols_offset_pts")
-        self._invols_offset_spinbox.setValue(self._invols_offset_pts)
-        self._invols_offset_spinbox.setToolTip(
-            "Samples skipped back from the turnaround before the invOLS fit "
-            "window begins. The deepest-contact samples carry piezo ringing and "
-            "any sample deformation at peak load, both of which bend the line "
-            "that converts deflection into force.\n\n"
-            "If the offset and window together reach past the start of the "
-            "approach, no slope can be fitted and the curve is not analysed: "
-            "its readouts show \"—\".\n\n"
-            "You can also drag the shaded band on the Low panel, or one of its "
-            "edges, instead of typing; either way the boxes and the stored "
-            "values are the same numbers.")
-        self._invols_offset_spinbox.valueChanged.connect(self._on_invols_offset_spinbox)
-        ctrl_layout.addWidget(LabeledControl(
-            "invOLS off:", self._invols_offset_spinbox))
-
-        self._invols_window_spinbox = QSpinBox()
-        self._invols_window_spinbox.setRange(2, _quant.SPIN_INT_MAX)
-        _quant.configure_spinbox(self._invols_window_spinbox, "invols_window_pts")
-        self._invols_window_spinbox.setValue(self._invols_window_pts)
-        self._invols_window_spinbox.setToolTip(
-            "Number of samples in the invOLS straight-line fit, counted back "
-            "from the offset above toward shallower contact.\n\n"
-            "This slope is what turns raw deflection into force, so it scales "
-            "every force in the app. The fitted slope and RMS residual are shown "
-            "beside it. If the window reaches past the start of the approach, "
-            "no slope can be fitted and the curve is not analysed.\n\n"
-            "You can also drag the shaded band on the Low panel, or one of its "
-            "edges, instead of typing; either way the boxes and the stored "
-            "values are the same numbers.")
-        self._invols_window_spinbox.valueChanged.connect(self._on_invols_window_spinbox)
+        self._invols_controls = InvolsFitControls(
+            db_path,
+            extra_tip=(
+                "You can also drag the shaded band on the Low panel, or one of "
+                "its edges, instead of typing; either way the boxes and the "
+                "stored values are the same numbers."))
+        self._invols_offset_spinbox = self._invols_controls.offset_spinbox
+        self._invols_window_spinbox = self._invols_controls.window_spinbox
+        self._invols_controls.changed.connect(self._on_invols_fit_changed)
+        ctrl_layout.addWidget(self._invols_controls)
 
         self._invols_label = QLabel("")
         _iol_font = self._invols_label.font()
@@ -407,9 +385,7 @@ class DecompositionWindow(QWidget):
         self._invols_label.setFont(_iol_font)
         self._invols_label.setStyleSheet(f"color: {_COLOR_MUTED};")
         self._invols_label.setMinimumWidth(170)
-        ctrl_layout.addWidget(LabeledControl(
-            "invOLS win:", self._invols_window_spinbox,
-            self._invols_label))
+        ctrl_layout.addWidget(self._invols_label)
 
         ctrl_layout.addWidget(SampleMarksToggle())
 
@@ -865,17 +841,20 @@ class DecompositionWindow(QWidget):
             self.update_curve(self._current_curve)
         self.analysis_params_changed.emit()
 
-    def _on_invols_offset_spinbox(self, value: int) -> None:
-        self._invols_offset_pts = int(value)
-        _db.update_analysis_param('invols_offset_pts', float(value), self._db_path)
-        self._save_user_profile()
+    def _adopt_invols_fit_from_db(self) -> None:
+        self._invols_controls.refresh_from_db()
+        self._invols_offset_pts = self._invols_controls.offset_pts()
+        self._invols_window_pts = self._invols_controls.window_pts()
+
+    def refresh_invols_fit(self) -> None:
+        """Another control changed the invOLS fit settings: show them, redraw."""
+        self._adopt_invols_fit_from_db()
         if self._current_curve is not None:
             self.update_curve(self._current_curve)
         self.analysis_params_changed.emit()
 
-    def _on_invols_window_spinbox(self, value: int) -> None:
-        self._invols_window_pts = int(value)
-        _db.update_analysis_param('invols_window_pts', float(value), self._db_path)
+    def _on_invols_fit_changed(self) -> None:
+        self._adopt_invols_fit_from_db()
         self._save_user_profile()
         if self._current_curve is not None:
             self.update_curve(self._current_curve)
@@ -1030,11 +1009,11 @@ class DecompositionWindow(QWidget):
             (self._trim_spinbox,          self._trim_pts),
             (self._var_win_spinbox,       self._var_window_ms),
             (self._anchor_spinbox,        int(round(self._anchor_nm))),
-            (self._invols_offset_spinbox, self._invols_offset_pts),
-            (self._invols_window_spinbox, self._invols_window_pts),
         ):
             with signals_blocked(w):
                 w.setValue(val)
+        self._invols_controls.load_values(
+            self._invols_offset_pts, self._invols_window_pts)
 
         # The two thresholds are seeded separately: they need their box
         # widened to whatever the reloaded profile actually holds before the
@@ -1070,8 +1049,6 @@ class DecompositionWindow(QWidget):
             "detection_threshold_appr": self._thresh_appr_val,
             "detection_threshold_retr": self._thresh_retr_val,
             "baseline_anchor_nm":       self._anchor_nm,
-            "invols_offset_pts":        float(self._invols_offset_pts),
-            "invols_window_pts":        float(self._invols_window_pts),
         }, self._db_path)
 
     def update_curve(self, curve: "ForceCurve") -> None:
@@ -1142,6 +1119,10 @@ class DecompositionWindow(QWidget):
             from dataclasses import replace
             from .curve_analysis import CacheContext, analyse_curve, pipeline_params_from
             snapshot = _db.load_analysis_params(self._db_path)
+            self._invols_offset_pts = int(snapshot.invols_offset_pts)
+            self._invols_window_pts = int(snapshot.invols_window_pts)
+            self._invols_controls.set_values(
+                self._invols_offset_pts, self._invols_window_pts)
             preview = replace(
                 snapshot,
                 baseline_anchor_nm=self._anchor_nm,
@@ -1195,10 +1176,9 @@ class DecompositionWindow(QWidget):
         # slope comes from `result` (fresh compute or cache hit, either way).
         # The fit-window/intercept/R² diagnostics are persisted alongside the
         # slope (curve_analysis.py, params_invols) and so are ALSO available on
-        # a cache hit via `stage1` — the elif fallback below now only fires for
-        # a curve whose invols_slope was cached before diagnostics started
-        # being persisted; it clears itself the next time that curve is
-        # re-analysed under the current params.
+        # a cache hit via `stage1`.  The line is cleared when there is no slope
+        # or no diagnostics (a curve cached before they were persisted clears
+        # itself the next time it is re-analysed under the current params).
         # The region is drawn from the parameters, so it stays a drag target
         # when the fit fails.  setRegion emits sigRegionChangeFinished itself,
         # so an unblocked redraw would run the drag handler.
@@ -1214,17 +1194,16 @@ class DecompositionWindow(QWidget):
             y_lo = result.invols_slope * x_lo_piezo + stage1.invols_intercept
             y_hi = result.invols_slope * x_hi_piezo + stage1.invols_intercept
             self._invols_fit_line.setData([lo, hi - 1], [y_lo, y_hi])
-            self._invols_label.setText(
-                f"invOLS slope={_q('invols_slope', result.invols_slope)}  "
-                f"RMS={_q('invols_rms', stage1.invols_rms, with_unit=True)}"
-            )
-        elif result is not None and not np.isnan(result.invols_slope):
-            self._invols_fit_line.setData([], [])
-            self._invols_label.setText(
-                f"invOLS slope={_q('invols_slope', result.invols_slope)}  RMS=(cached)")
         else:
             self._invols_fit_line.setData([], [])
-            self._invols_label.setText("invOLS: —")
+        own_slope = None
+        if result is not None and not np.isnan(result.invols_slope):
+            own_slope = float(result.invols_slope)
+        own_rms = None
+        if own_slope is not None and stage1 is not None \
+                and not np.isnan(stage1.invols_rms):
+            own_rms = float(stage1.invols_rms)
+        self._show_invols_label(curve, own_slope, own_rms)
 
         # ── Baseline fit — retract, anchor region ──────────────────────────────
         # Same pattern as invOLS just above: offset/flatness come from `result`
@@ -1288,6 +1267,18 @@ class DecompositionWindow(QWidget):
         self._n_appr = 0
         self._clear()
 
+    def _show_invols_label(self, curve: "ForceCurve",
+                           own_slope: "float | None",
+                           own_rms: "float | None") -> None:
+        try:
+            text = _invols_store.curve_label(
+                curve.path, own_slope, curve.inv_ols_nm_v, self._db_path,
+                own_rms)
+        except Exception:
+            text = ""
+        self._invols_label.setText(text)
+        self._invols_label.setToolTip(text)
+
     def _clear(self) -> None:
         self._context_label.setText("No curve")
         for item in (
@@ -1298,6 +1289,7 @@ class DecompositionWindow(QWidget):
         ):
             item.setData([], [])
         self._invols_label.setText("")
+        self._invols_label.setToolTip("")
         self._baseline_label.setText("")
         for line in (
             self._low_contact, self._low_snapoff,
