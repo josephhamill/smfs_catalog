@@ -229,13 +229,17 @@ removing and moving them.**
   catalog could keep the tables of fits an earlier version stored.
 - **C19** `test_invols_catalog.py`: the upgrade to catalog version 3 could
   lose or mis-fill a file's own invOLS, or a file could count as up to date
-  after its invOLS changed.
+  after its invOLS changed, or fail to count as up to date once analysed under
+  its applied ensemble.
 - **C20** `test_catalog_upgrade_path.py`: an upgrade that fails half-way could
   leave the catalog at an in-between version and overwrite the only backup of
   the original.
 - **C21** `test_invols_store.py`: applying or reverting an ensemble invOLS
   could change other files than those in the window, or a trace's invOLS
   could be said to come from somewhere other than where it did.
+- **C22** `test_day_states.py`: the date picker could colour a day by the wrong
+  freshness, for instance stale for a file analysed under its applied ensemble
+  invOLS, or fresh after that ensemble was reverted.
 
 **D. Criteria and settings: who decides which settings are in force, and the
 values you type.**

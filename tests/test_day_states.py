@@ -13,13 +13,19 @@ Checked: the freshness rule (a file is new without an event row, fresh only when
 parameters and a known code version both match, stale otherwise); each owner's
 parameter set and signature, read without writing, equal to what the queue head
 would get; and day_states counting, per day, the analysable, parseable, usable,
-canonical files of a scope by the signature of their own owner.
+canonical files of a scope by the signature of their own owner; and, for a file
+with an ensemble InvOLS applied, results stored under its ensemble key counting
+as fresh, results under the bare signature as stale, until the ensemble is
+reverted.
 """
 import json
 
 import pytest
 
-from smfs_catalog import curve_analysis, db
+import invols_synth as synth
+from smfs_catalog import curve_analysis, db, provenance
+from smfs_catalog import invols_store as store
+from smfs_catalog.invols_stats import cache_key
 from smfs_catalog.file_filter import FileFilter
 
 CODE = "code-v1"
@@ -332,3 +338,82 @@ def test_read_only_connection_registers_path_matches(catalog):
     finally:
         conn.close()
     assert n == 1
+
+
+# -- files with an ensemble InvOLS applied ----------------------------------
+
+@pytest.fixture
+def pinned_code(monkeypatch):
+    """The code identity is pinned, as the invOLS store tests do, so applying
+    an ensemble works without a git checkout."""
+    monkeypatch.setattr(provenance, "cache_version", lambda: "test-build")
+    monkeypatch.setattr(store, "cache_version", lambda: "test-build",
+                        raising=False)
+
+
+def ensemble_catalog(tmp_path):
+    """Three analysable files on days 1, 2 and 3 of March, owner alice, each
+    with an instrument invOLS and an own slope. Files 1 and 2 get an ensemble
+    (members 1-3); file 3 stays on its own fit. Returns (db_path, ids)."""
+    files = [{"instrument": 199.14, "slope": s, "curve_type": CT}
+             for s in (-0.95, -1.0, -1.05)]
+    db_path, ids = synth.make_catalog(tmp_path, files)
+    conn = db.get_connection(db_path)
+    try:
+        with conn:
+            for n, fid in enumerate(ids, start=1):
+                conn.execute(
+                    "UPDATE files SET parse_ok = 1, measured_date = ?, "
+                    "experimentalist = 'alice' WHERE id = ?",
+                    (f"2026-03-0{n}", fid))
+    finally:
+        conn.close()
+    synth.stamp_fit_key(db_path, ids)       # slopes current, so members count
+    request = store.EnsembleRequest(tuple(ids), tuple(ids[:2]), "all", None,
+                                    store.fit_settings_now(db_path))
+    store.apply_ensemble(request, db_path)
+    return db_path, ids
+
+
+def owner_signature_and_code(db_path):
+    sigs, code = curve_analysis.owner_signatures(db_path)
+    return sigs, code
+
+
+def test_day_states_count_an_ensemble_file_fresh_under_its_ensemble_key(
+        tmp_path, pinned_code):
+    """A file whose ensemble InvOLS is applied and whose events were computed
+    under it must show as up to date in the date picker; if the picker compared
+    the bare signature only, every such day would show stale and Joseph would
+    re-run analysis he has already done. A file with no ensemble must still be
+    fresh under the bare signature, and an ensemble file whose result sits
+    under the bare signature (computed before the ensemble) must show stale."""
+    db_path, ids = ensemble_catalog(tmp_path)
+    sigs, code = owner_signature_and_code(db_path)
+    sig = sigs["alice"]
+    divisor = db.ensemble_divisors(ids, db_path=db_path)
+    assert set(divisor) == {ids[0], ids[1]}
+    key = cache_key(sig, divisor[ids[0]])
+    assert key != sig
+    result(db_path, ids[0], key, code)     # ensemble file, ensemble key
+    result(db_path, ids[1], sig, code)     # ensemble file, bare signature
+    result(db_path, ids[2], sig, code)     # no ensemble, bare signature
+    out = states(db_path, sigs, code=code)
+    assert out == {"2026-03-01": counts(fresh=1),
+                   "2026-03-02": counts(stale=1),
+                   "2026-03-03": counts(fresh=1)}
+
+
+def test_day_states_count_a_reverted_ensemble_file_stale(
+        tmp_path, pinned_code):
+    """After an ensemble is reverted to the file's own fit, results computed
+    under the ensemble no longer describe it: the day must turn stale so
+    Joseph re-analyses it, not stay green on numbers from the old InvOLS."""
+    db_path, ids = ensemble_catalog(tmp_path)
+    sigs, code = owner_signature_and_code(db_path)
+    key = cache_key(sigs["alice"], db.ensemble_divisors(
+        ids, db_path=db_path)[ids[0]])
+    result(db_path, ids[0], key, code)
+    assert states(db_path, sigs, code=code)["2026-03-01"] == counts(fresh=1)
+    assert store.apply_own([ids[0]], db_path) == 1
+    assert states(db_path, sigs, code=code)["2026-03-01"] == counts(stale=1)

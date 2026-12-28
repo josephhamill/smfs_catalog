@@ -29,6 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import catalog_v1                                            # noqa: E402
 import invols_synth as synth                                 # noqa: E402
 from smfs_catalog import db                                  # noqa: E402
+from smfs_catalog import invols_store as store              # noqa: E402
+from smfs_catalog.invols_stats import cache_key             # noqa: E402
 
 INSTRUMENT = 199.14
 GROUP_VALUE = 210.0
@@ -277,6 +279,55 @@ def test_an_ensemble_file_is_stale_until_rewritten_under_its_own_key(tmp_path):
     db.write_analysis_result(ids[0], "event", 1.0, key, "C", db_path)
     assert db.queue_freshness("P", "C", db_path) == {
         ids[0]: "fresh", ids[1]: "fresh"}
+
+
+def _applied_catalog(tmp_path, monkeypatch):
+    """Three queued files with an own slope; an ensemble applied to files 1
+    and 2 (members 1-3), file 3 on its own fit. Returns (db_path, ids)."""
+    from smfs_catalog import provenance
+    monkeypatch.setattr(provenance, "cache_version", lambda: "test-build")
+    monkeypatch.setattr(store, "cache_version", lambda: "test-build",
+                        raising=False)
+    db_path, ids = synth.make_catalog(
+        tmp_path, [{"instrument": INSTRUMENT, "slope": s}
+                   for s in (-0.95, -1.0, -1.05)])
+    synth.stamp_fit_key(db_path, ids)       # slopes current, so members count
+    request = store.EnsembleRequest(tuple(ids), tuple(ids[:2]), "all", None,
+                                    store.fit_settings_now(db_path))
+    store.apply_ensemble(request, db_path)
+    return db_path, ids
+
+
+def test_queue_freshness_follows_the_key_an_applied_ensemble_stores_under(
+        tmp_path, monkeypatch):
+    """A queued file whose ensemble InvOLS is applied and whose events were
+    computed under it must show up to date; compared by the bare signature it
+    would show stale and Joseph would re-analyse finished work. An ensemble
+    file whose result sits under the bare signature must show stale, and a
+    file with no ensemble must stay fresh under the bare signature."""
+    db_path, ids = _applied_catalog(tmp_path, monkeypatch)
+    divisors = db.ensemble_divisors(ids, db_path=db_path)
+    assert set(divisors) == {ids[0], ids[1]}
+    db.write_analysis_result(ids[0], "event", 1.0,
+                             cache_key("P", divisors[ids[0]]), "C", db_path)
+    db.write_analysis_result(ids[1], "event", 1.0, "P", "C", db_path)
+    db.write_analysis_result(ids[2], "event", 1.0, "P", "C", db_path)
+    assert db.queue_freshness("P", "C", db_path) == {
+        ids[0]: "fresh", ids[1]: "stale", ids[2]: "fresh"}
+
+
+def test_queue_freshness_turns_stale_when_the_ensemble_is_reverted(
+        tmp_path, monkeypatch):
+    """After an ensemble is reverted to the file's own fit, results computed
+    under the ensemble no longer describe it: the queue must call the file
+    stale so it is re-analysed, not up to date on numbers from the old InvOLS."""
+    db_path, ids = _applied_catalog(tmp_path, monkeypatch)
+    divisor = db.ensemble_divisors(ids, db_path=db_path)[ids[0]]
+    db.write_analysis_result(ids[0], "event", 1.0, cache_key("P", divisor),
+                             "C", db_path)
+    assert db.queue_freshness("P", "C", db_path)[ids[0]] == "fresh"
+    assert store.apply_own([ids[0]], db_path) == 1
+    assert db.queue_freshness("P", "C", db_path)[ids[0]] == "stale"
 
 
 def test_a_file_with_no_event_row_is_new(tmp_path):
