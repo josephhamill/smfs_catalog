@@ -1274,8 +1274,13 @@ class DecompositionWindow(QWidget):
             text = _invols_store.curve_label(
                 curve.path, own_slope, curve.inv_ols_nm_v, self._db_path,
                 own_rms)
-        except Exception:
-            text = ""
+        except Exception as exc:
+            # Logged to the crash log; the label is cleared so a stale value
+            # from the previous curve is not left standing.
+            report_handled(lambda _message: (
+                self._invols_label.setText(""),
+                self._invols_label.setToolTip("")), "InvOLS label", exc)
+            return
         self._invols_label.setText(text)
         self._invols_label.setToolTip(text)
 

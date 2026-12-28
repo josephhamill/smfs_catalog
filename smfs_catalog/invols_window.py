@@ -17,7 +17,7 @@ from typing import Callable, Sequence
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QButtonGroup, QComboBox, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
+    QButtonGroup, QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
     QPushButton, QRadioButton, QVBoxLayout, QWidget,
 )
 
@@ -248,8 +248,10 @@ class InvolsWindow(QMainWindow):
         layout.addLayout(self._build_selection_row())
         self._no_instrument_label = self._note_label()
         self._no_time_label = self._note_label()
-        layout.addWidget(self._no_instrument_label)
-        layout.addWidget(self._no_time_label)
+        notes = QHBoxLayout()
+        notes.addWidget(self._no_instrument_label, 1)
+        notes.addWidget(self._no_time_label, 1)
+        layout.addLayout(notes)
         self._build_apply(layout)
         self.setCentralWidget(root)
 
@@ -270,30 +272,34 @@ class InvolsWindow(QMainWindow):
         row.addStretch(1)
         return row
 
-    def _build_middle(self) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.addWidget(self._build_choices(), 1)
+    def _build_middle(self) -> QVBoxLayout:
+        # The choices sit side by side and the readout under them, so the
+        # explanations use the window's width rather than its height.
+        row = QVBoxLayout()
+        row.addWidget(self._build_choices())
         self._readout_label = QLabel()
         self._readout_label.setWordWrap(True)
         self._readout_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
-        row.addWidget(self._readout_label, 1)
+        row.addWidget(self._readout_label)
         return row
 
     def _build_choices(self) -> QGroupBox:
         box = QGroupBox("How to set the InvOLS")
-        layout = QVBoxLayout(box)
+        layout = QGridLayout(box)
         self._radios: dict[str, QRadioButton] = {}
         group = QButtonGroup(box)
-        for key, title, when in _CHOICES:
+        for column, (key, title, when) in enumerate(_CHOICES):
             radio = QRadioButton(title)
             radio.setChecked(key == self._method)
             radio.toggled.connect(lambda on, k=key: self._on_choice(k, on))
             group.addButton(radio)
             self._radios[key] = radio
-            layout.addWidget(radio)
-            layout.addWidget(self._note_label(when))
-        layout.addLayout(self._build_average_row())
+            layout.addWidget(radio, 0, column)
+            layout.addWidget(self._note_label(when), 1, column,
+                             Qt.AlignmentFlag.AlignTop)
+            layout.setColumnStretch(column, 1)
+        layout.addLayout(self._build_average_row(), 2, 0, 1, len(_CHOICES))
         return box
 
     def _build_average_row(self) -> QHBoxLayout:
@@ -327,8 +333,10 @@ class InvolsWindow(QMainWindow):
         self._apply_button = QPushButton()
         self._apply_button.setStyleSheet(style.QSS_PRIMARY_ACTION)
         self._apply_button.clicked.connect(self._on_apply)
-        layout.addWidget(self._apply_button)
-        layout.addWidget(self._note_label(_APPLY_NOTE))
+        row = QHBoxLayout()
+        row.addWidget(self._apply_button)
+        row.addWidget(self._note_label(_APPLY_NOTE), 1)
+        layout.addLayout(row)
         self._status_label = self._note_label()
         layout.addWidget(self._status_label)
 
