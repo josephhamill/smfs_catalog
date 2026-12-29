@@ -28,6 +28,7 @@ class AnalysisParams(Mapping[str, float]):
     roi_inner_threshold_nm_per_nm: float = 9.0
     roi_post_snapoff_mask_nm: float = 100.0
     roi_onset_threshold_nm: float = -0.2
+    roi_onset_hysteresis_nm: float = 0.0
     roi_detector_mode_idx: int = 0
     roi_prominence: float = 0.1
     roi_min_distance_pts: int = 25
@@ -67,6 +68,9 @@ class AnalysisParams(Mapping[str, float]):
             converted["roi_inner_threshold_nm_per_nm"],
             converted["roi_threshold_nm_per_nm"],
         )
+        # The hysteresis is a width: a negative one is read as 0.
+        converted["roi_onset_hysteresis_nm"] = max(
+            converted["roi_onset_hysteresis_nm"], 0.0)
         return cls(**converted)
 
     def as_dict(self) -> dict[str, float | int]:

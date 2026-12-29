@@ -89,6 +89,7 @@ class EventParams:
     inner_threshold:   float     # inner sub-event threshold (<= d1_threshold)
     post_mask_nm:      float
     onset_thr:         float
+    onset_hysteresis:  float
     detector:          str
     prominence:        float
     distance_pts:      int
@@ -145,6 +146,7 @@ def event_params_from(
         ),
         post_mask_nm=params.roi_post_snapoff_mask_nm,
         onset_thr=params.roi_onset_threshold_nm,
+        onset_hysteresis=params.roi_onset_hysteresis_nm,
         detector          = det,
         prominence=params.roi_prominence,
         distance_pts=params.roi_min_distance_pts,
@@ -339,7 +341,8 @@ def _built_events(sigs, band, ep: EventParams, stage1):
     from .roi_events import DetectorSettings, build_curve_events
 
     settings = DetectorSettings(
-        onset_thr=ep.onset_thr, detector=ep.detector,
+        onset_thr=ep.onset_thr, onset_hysteresis=ep.onset_hysteresis,
+        detector=ep.detector,
         outer_threshold=ep.d1_threshold, inner_threshold=ep.inner_threshold,
         prominence=ep.prominence, distance_pts=ep.distance_pts,
     )

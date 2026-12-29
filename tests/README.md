@@ -132,11 +132,14 @@ ruptures and fits.**
   ROI, WLC and isoforce windows fail, or lose the marker of the landmark that
   was found, a partly stored result could turn an event into a non-event, and
   the 2D histograms could fail on a stored missing value.
-- **A23** `test_invols_transform_path.py`: forces and extensions could be
+- **A23** `test_onset_hysteresis.py`: noise that crosses the onset threshold
+  inside a dip could end the onset search too early, or a hysteresis of 0
+  could move an onset from where it was.
+- **A24** `test_invols_transform_path.py`: forces and extensions could be
   converted with another invOLS than the one in force for the trace (its own
   fit or an applied ensemble mean), a failed own fit could stop a trace that
   has an ensemble value, or the own fit could overwrite an applied value.
-- **A24** `test_invols_cache_identity.py`: results computed under one invOLS
+- **A25** `test_invols_cache_identity.py`: results computed under one invOLS
   could be reused after another was applied, or a file recomputed although
   nothing it depends on changed.
 
@@ -333,24 +336,27 @@ values you type.**
   it in, or the app's own update could count as your change.
 - **E21** `test_variable_descriptions.py`: a variable or a control could be
   offered with no explanation of what it is.
-- **E22** `test_invols_fit_controls.py`: the invOLS offset and window boxes
+- **E22** `test_roi_onset_hysteresis.py`: the hysteresis band could be hidden,
+  drawn at the wrong place, limited by the onset threshold, saved under the
+  wrong person, or ignored by the computation.
+- **E23** `test_invols_fit_controls.py`: the invOLS offset and window boxes
   could save one value and show another, or disagree between the curve view
   and the InvOLS window; the curve view's "InvOLS in use" label could name the
   wrong value or source, or hide a failure.
-- **E23** `test_invols_plot.py`: the InvOLS plot could draw a trace at the
+- **E24** `test_invols_plot.py`: the InvOLS plot could draw a trace at the
   wrong time or value, lose an outlier off the axis, or show a trace fitted
   under old settings as current.
-- **E24** `test_invols_plot_interaction.py`: a box drawn on the InvOLS plot
+- **E25** `test_invols_plot_interaction.py`: a box drawn on the InvOLS plot
   could select other traces than those under it, or a click open another
   trace than the one clicked.
-- **E25** `test_invols_window.py`: the InvOLS window could show a readout
+- **E26** `test_invols_window.py`: the InvOLS window could show a readout
   other than the chosen traces give, or Apply write another value, or to
   other traces, than it says.
-- **E26** `test_invols_window_fixes.py`: faults found when the InvOLS window
+- **E27** `test_invols_window_fixes.py`: faults found when the InvOLS window
   was reviewed could come back: names or units not from the registry, the
   plot and readout counting different traces, a box kept across scopes, one
   double click writing two groups, an Apply error going unseen.
-- **E27** `test_dashboard_invols.py`: the dashboard could open a second
+- **E28** `test_dashboard_invols.py`: the dashboard could open a second
   InvOLS window, show a wrong "InvOLS source", leave the queue stale after
   Apply, or the InvOLS window and the curve view could stop following each
   other's fit settings, the curve view's pink band included.
