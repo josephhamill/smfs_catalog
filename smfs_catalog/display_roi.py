@@ -24,6 +24,8 @@
 #   - translucent band over the far-baseline anchor region (excluded from search)
 #   - translucent band over the post-snap-off mask region (excluded from search;
 #     hidden when no snap-off was found)
+#   - deflection panel: translucent orange hysteresis band from the onset
+#     threshold up to threshold + hysteresis (hidden at width 0)
 #   - per ROI: onset (orange dash) / return (orange dot) boundary lines
 #   - per rupture: a vertical line, GREEN for the outer/terminal rupture that
 #     opened the ROI, MAGENTA for any inner sub-event rupture inside it — see
@@ -41,7 +43,8 @@
 # Draggable threshold markers:
 #   - horizontal lines on the d1 panel       → _threshold_nm_per_nm (outer, green),
 #                                                _inner_threshold_nm_per_nm (inner, magenta)
-#   - horizontal line on the deflection panel → _onset_threshold_nm
+#   - horizontal line on the deflection panel → _onset_threshold_nm; the
+#     hysteresis band above it follows the line while it is dragged
 #
 # The window displays the multi-event detector used by the analysis pipeline.
 # find_rupture/find_onset remain the stage-one event classifier but are not a
@@ -171,6 +174,7 @@ class ROIWindow(QWidget):
         self._inner_threshold_nm_per_nm = float(_ps['roi_inner_threshold_nm_per_nm'])
         self._post_snapoff_mask_nm      = float(_ps['roi_post_snapoff_mask_nm'])
         self._onset_threshold_nm        = float(_ps['roi_onset_threshold_nm'])
+        self._onset_hysteresis_nm       = float(_ps['roi_onset_hysteresis_nm'])
 
         # Detector: build_curve_events with the d1-threshold vs find_peaks inner
         # detector — the exact same function the batch worker calls (see
@@ -268,6 +272,18 @@ class ROIWindow(QWidget):
         self._spin_onset.setMinimumWidth(88)
         self._spin_onset.editingFinished.connect(self._commit_onset)
         ctrl.addWidget(LabeledControl("Onset threshold:", self._spin_onset))
+
+        self._spin_onset_hysteresis = QDoubleSpinBox()
+        self._spin_onset_hysteresis.setRange(0.0, _quant.SPIN_REAL_MAX)
+        _quant.configure_spinbox(self._spin_onset_hysteresis, "roi_onset_hysteresis_nm")
+        self._spin_onset_hysteresis.setValue(self._onset_hysteresis_nm)
+        self._spin_onset_hysteresis.setToolTip(
+            "Hysteresis above the onset threshold, in nm. Inside a dip, the "
+            "level must climb to threshold + hysteresis to end it; the onset "
+            "is where it last crossed the threshold on that climb. 0 = the "
+            "threshold line alone.")
+        self._spin_onset_hysteresis.editingFinished.connect(self._commit_onset_hysteresis)
+        ctrl.addWidget(LabeledControl("Onset hysteresis:", self._spin_onset_hysteresis))
 
         _ctrl_bar = QWidget()
         _ctrl_bar.setLayout(ctrl)
@@ -497,6 +513,17 @@ class ROIWindow(QWidget):
             self._on_onset_line_moved
         )
         self._raw_plot.addItem(self._thresh_line_onset)
+        # Hysteresis band from the threshold up to threshold + hysteresis.  The
+        # line is the drag target, so the band does not move by itself.
+        self._hysteresis_band = pg.LinearRegionItem(
+            values=(self._onset_threshold_nm, self._onset_threshold_nm),
+            orientation='horizontal', movable=False,
+            brush=style.band_brush(style.LM_ONSET, style.A_FILL_HUE),
+            pen=pg.mkPen(None))
+        self._hysteresis_band.setZValue(-10)        # behind the traces
+        self._raw_plot.addItem(self._hysteresis_band, ignoreBounds=True)
+        self._thresh_line_onset.sigPositionChanged.connect(self._on_onset_line_dragging)
+        self._sync_hysteresis_band()
 
         # ── Row 1: d1 (nm deflection per nm piezo) ───────────────────────────
         self._d1_plot = glw.addPlot(row=1, col=0)
@@ -677,6 +704,7 @@ class ROIWindow(QWidget):
                 roi_inner_threshold_nm_per_nm=self._inner_threshold_nm_per_nm,
                 roi_post_snapoff_mask_nm=self._post_snapoff_mask_nm,
                 roi_onset_threshold_nm=self._onset_threshold_nm,
+                roi_onset_hysteresis_nm=self._onset_hysteresis_nm,
                 roi_detector_mode_idx=MODE_TO_STORED_IDX[self._detector_mode],
                 roi_prominence=self._prominence,
                 roi_min_distance_pts=self._distance_pts,
@@ -714,6 +742,7 @@ class ROIWindow(QWidget):
             self._thresh_line_inner.setValue(self._inner_threshold_nm_per_nm)
         with signals_blocked(self._thresh_line_onset):
             self._thresh_line_onset.setValue(self._onset_threshold_nm)
+        self._sync_hysteresis_band()
 
         self._frame_d1(sigs.d1)
 
@@ -1062,6 +1091,7 @@ class ROIWindow(QWidget):
                                              self._inner_threshold_nm_per_nm)
         self._post_snapoff_mask_nm      = _f("roi_post_snapoff_mask_nm", self._post_snapoff_mask_nm)
         self._onset_threshold_nm        = _f("roi_onset_threshold_nm", self._onset_threshold_nm)
+        self._onset_hysteresis_nm       = _f("roi_onset_hysteresis_nm", self._onset_hysteresis_nm)
         # Decode via DETECTOR_BY_IDX (the on-disk scheme shared with the
         # worker), not by _DETECTOR_MODES list position — those are not the
         # same numbering; "single (legacy)" is not in that list.
@@ -1087,6 +1117,7 @@ class ROIWindow(QWidget):
                                            self._muggeo_restarts_idx))
 
         for w, val in (
+            (self._spin_onset_hysteresis, self._onset_hysteresis_nm),
             (self._spin_window,    self._window_pts),
             (self._spin_threshold, self._threshold_nm_per_nm),
             (self._spin_inner,     self._inner_threshold_nm_per_nm),
@@ -1111,6 +1142,11 @@ class ROIWindow(QWidget):
             with signals_blocked(combo):
                 combo.setCurrentIndex(val)
         self._enable_rupture_settings()
+        # The line and its band move together here: a redraw that fails or
+        # does not run would otherwise leave the line at the last owner's value.
+        with signals_blocked(self._thresh_line_onset):
+            self._thresh_line_onset.setValue(self._onset_threshold_nm)
+        self._sync_hysteresis_band()
 
         # No mirror into the `settings` table. The parameter set lives in
         # exactly one place - the queue owner's profile - and the pipeline
@@ -1136,6 +1172,7 @@ class ROIWindow(QWidget):
             "roi_inner_threshold_nm_per_nm": float(self._inner_threshold_nm_per_nm),
             "roi_post_snapoff_mask_nm":      float(self._post_snapoff_mask_nm),
             "roi_onset_threshold_nm":        float(self._onset_threshold_nm),
+            "roi_onset_hysteresis_nm":       float(self._onset_hysteresis_nm),
             "roi_detector_mode_idx":         float(
                 MODE_TO_STORED_IDX.get(self._detector_mode, 1)),
             "roi_prominence":                float(self._prominence),
@@ -1257,7 +1294,30 @@ class ROIWindow(QWidget):
         self._onset_threshold_nm = float(self._spin_onset.value())
         _db.update_analysis_param('roi_onset_threshold_nm', float(self._onset_threshold_nm), self._db_path)
         self._save_user_profile()
+        self._sync_hysteresis_band()
         self._recompute_current()
+
+    def _commit_onset_hysteresis(self) -> None:
+        width = float(self._spin_onset_hysteresis.value())
+        self._onset_hysteresis_nm = width
+        _db.update_analysis_param('roi_onset_hysteresis_nm', float(width), self._db_path)
+        self._save_user_profile()
+        self._sync_hysteresis_band()
+        self._recompute_current()
+
+    def _on_onset_line_dragging(self) -> None:
+        """Move the band with the line while it is dragged; nothing is saved."""
+        self._sync_hysteresis_band(float(self._thresh_line_onset.value()))
+
+    def _sync_hysteresis_band(self, thr: float | None = None) -> None:
+        """Place the hysteresis band at thr (default: the threshold) and hide it at width 0."""
+        thr = self._onset_threshold_nm if thr is None else float(thr)
+        w = self._onset_hysteresis_nm
+        if w <= 0:
+            self._hysteresis_band.setVisible(False)
+            return
+        self._hysteresis_band.setRegion((thr, thr + w))
+        self._hysteresis_band.setVisible(True)
 
     def _on_detector_changed(self, index: int) -> None:
         # A combo selection is already one deliberate, complete action (unlike
