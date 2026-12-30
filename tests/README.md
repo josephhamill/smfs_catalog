@@ -135,6 +135,13 @@ ruptures and fits.**
 - **A23** `test_onset_hysteresis.py`: noise that crosses the onset threshold
   inside a dip could end the onset search too early, or a hysteresis of 0
   could move an onset from where it was.
+- **A24** `test_invols_transform_path.py`: forces and extensions could be
+  converted with another invOLS than the one in force for the trace (its own
+  fit or an applied ensemble mean), a failed own fit could stop a trace that
+  has an ensemble value, or the own fit could overwrite an applied value.
+- **A25** `test_invols_cache_identity.py`: results computed under one invOLS
+  could be reused after another was applied, or a file recomputed although
+  nothing it depends on changed.
 
 **B. Results over many curves: histograms, 2DH, distribution and mixture
 fits, intervals, force spectrum, PCA and clustering.**
@@ -172,6 +179,16 @@ fits, intervals, force spectrum, PCA and clustering.**
 - **B15** `test_drop_ledger.py`: a window could lose curves without saying
   why, or mix up "not a hit" and "no fit"; the queue's time estimate could be
   wrong.
+- **B16** `test_2dh_leaves_out_ensemble.py`: the 2D histograms could mix
+  traces converted two ways (the ensemble invOLS for the fit, the trace's own
+  for x and F), or leave them out without saying how many; a trace reverted to
+  its own fit but still carrying an event map made under the ensemble could
+  stay in, with a grid computed and saved for it.
+- **B17** `test_invols_stats.py`: the invOLS mean, standard deviation,
+  standard error or box counts the InvOLS window shows could be wrong.
+- **B18** `test_invols_registry.py`: Transform InvOLS could be shown with a
+  wrong name, unit or description, or under different names in different
+  places.
 
 **C. The catalog and its files: reading, qualifying, filtering, storing,
 removing and moving them.**
@@ -215,6 +232,21 @@ removing and moving them.**
 - **C18** `test_fits_are_not_stored.py`: a fit could be saved to the catalog
   and come back later for a population that has since changed, or an old
   catalog could keep the tables of fits an earlier version stored.
+- **C19** `test_invols_catalog.py`: the upgrade to catalog version 3 could
+  lose or mis-fill a file's own invOLS, or a file could count as up to date
+  after its invOLS changed, or fail to count as up to date once analysed under
+  its applied ensemble.
+- **C20** `test_catalog_upgrade_path.py`: an upgrade that fails half-way could
+  leave the catalog at an in-between version and overwrite the only backup of
+  the original.
+- **C21** `test_invols_store.py`: applying or reverting an ensemble invOLS
+  could change other files than those in the window, or a trace's invOLS
+  could be said to come from somewhere other than where it did; an own fit
+  made by an older version of the code could count as current and enter an
+  ensemble mean.
+- **C22** `test_day_states.py`: the date picker could colour a day by the wrong
+  freshness, for instance stale for a file analysed under its applied ensemble
+  invOLS, or fresh after that ensemble was reverted.
 
 **D. Criteria and settings: who decides which settings are in force, and the
 values you type.**
@@ -250,22 +282,29 @@ values you type.**
   empty, or open too large for a laptop screen, on a catalog of analysed
   curves; each window is measured at the text size drawn here and, on Linux,
   with text 2.25 times as wide, as Windows draws it.  The height is also measured
-  with wrapping rows and labels wrapped; the WLC viewer, Isoforce viewer and
-  Add data windows must draw nothing over or clipped at their opening size and
-  their smallest; the session header must scale with the text and be kept
-  whole in every window that shows it; stepping through the curves must not
-  move the viewers' buttons; the WLC manual row's controls must stay put when
-  its status text changes; and the reserved width of a file-name label must
-  hold the widest name in pixels; the Class line plot and Variable windows
-  must also fit at 2.25 times as wide, draw nothing over or clipped, and keep
-  their buttons at the same x when a file name or a readout changes.
+  with wrapping rows and labels wrapped; the WLC viewer, Isoforce viewer,
+  InvOLS and Add data windows must draw nothing over or clipped at their
+  opening size and their smallest; the session header must scale with the
+  text and be kept whole in every window that shows it; stepping through the
+  curves must not move the viewers' buttons; the WLC manual row's controls
+  must stay put when its status text changes; and the reserved width of a
+  file-name label must hold the widest name in pixels; the Class line plot
+  and Variable windows must also fit at 2.25 times as wide, draw nothing over
+  or clipped, and keep their buttons at the same x when a file name or a
+  readout changes; the InvOLS window must open no larger than the screen
+  allows or it needs, so its bottom never lands below a laptop screen; with a
+  mean chosen, a box drawn and its longest texts showing it must stay no taller
+  than the screen, and it must settle to its real minimum height when layout
+  changes are pending as it is first shown.
 - **E2** `test_rawcurve_window.py`: the curve viewer could show the wrong
   curve, hide its errors, or draw held curves as empty plots.
 - **E3** `test_class_lineplot_window.py`: the non-events window could show the
   wrong curves, or count a deflection histogram twice.
 - **E4** `test_decomposition_window_interactions.py`: a decomposition control
-  could move without saving or redrawing, or the invOLS shaded region could
-  cover other samples than the fit uses.
+  could move without saving or redrawing, the invOLS shaded region could
+  cover other samples than the fit uses, the drag tip could reach the InvOLS
+  window's boxes, or an applied ensemble could hide the bands or name the
+  wrong InvOLS.
 - **E5** `test_mean_curve_window.py`: the mean curve could sit off the bin
   centres, or overlays change colour.
 - **E6** `test_explore_events_drop_reasons.py`: Explore Events could drop
@@ -304,6 +343,31 @@ values you type.**
 - **E22** `test_roi_onset_hysteresis.py`: the hysteresis band could be hidden,
   drawn at the wrong place, limited by the onset threshold, saved under the
   wrong person, or ignored by the computation.
+- **E23** `test_invols_fit_controls.py`: the invOLS offset and window boxes
+  could save one value and show another, or disagree between the curve view
+  and the InvOLS window; the curve view's "InvOLS in use" label could name the
+  wrong value or source, or hide a failure.
+- **E24** `test_invols_plot.py`: the InvOLS plot could draw a trace at the
+  wrong time or value, lose an outlier off the axis, or show a trace fitted
+  under old settings as current.
+- **E25** `test_invols_plot_interaction.py`: a box drawn on the InvOLS plot
+  could select other traces than those under it, or a click open another
+  trace than the one clicked.
+- **E26** `test_invols_window.py`: the InvOLS window could show a readout
+  other than the chosen traces give, or Apply write another value, or to
+  other traces, than it says.
+- **E27** `test_invols_window_fixes.py`: faults found when the InvOLS window
+  was reviewed could come back: names or units not from the registry, the
+  plot and readout counting different traces, a box kept across scopes, one
+  double click writing two groups, an Apply error going unseen; a catalog
+  error inside one of its slots could escape and abort the program instead of
+  showing on the status line and going to the crash log.
+- **E28** `test_dashboard_invols.py`: the dashboard could open a second
+  InvOLS window, show a wrong "InvOLS source", leave the queue stale after
+  Apply, or the InvOLS window and the curve view could stop following each
+  other's fit settings, the curve view's pink band included; the InvOLS
+  window could go on showing one person's parameter set after the queue
+  changed to another's.
 
 **F. Exports: what leaves the app.**
 
@@ -375,6 +439,15 @@ never looks like an empty result.**
   `WINDOWS_TEXT_SCALE` (2.25) and `text_scaled` make text that much wider
   while E1 builds and measures a window; it also measures the height a
   window needs with its rows and labels wrapped, and what a window squeezes.
+- **T10** `catalog_v1.py`: builds a version-1 catalog by hand, so the upgrade
+  tests (C19, C20) start from the old layout, not from today's code.
+- **T11** `invols_synth.py`: catalogs of files with instrument invOLS values,
+  per-curve slopes and times, and a synthetic curve of known contact slope,
+  for the invOLS tests.
+- **T12** `invols_gui_synth.py`: the four-file catalog and the readers the
+  InvOLS window and dashboard tests use to see a window as you do.
+- **T13** `invols_plot_synth.py`: builders, readers and real mouse events for
+  the InvOLS plot tests (E23, E24).
 
 ## R. Tests that read the app's source
 
@@ -398,7 +471,9 @@ would meet; the first three are your rules.
   grow), A20 (the sample rate is stored unrounded), E16 (no markup on plot
   lines), E19 (every data trace can switch), E21 (hover text of the segment
   selector and of the decomposition controls), E18 (check (d)), F1
-  (the band's columns in (f)).
+  (the band's columns in (f)), E22 (the curve view builds no invOLS box of
+  its own), A24 (every cache key names the invOLS divisor), A23 (the 2DH
+  conversion is the same as on main).
 
 ## Known
 

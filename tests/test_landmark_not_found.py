@@ -386,6 +386,7 @@ def _raw_window(monkeypatch, stored):
     monkeypatch.setattr(ca, "pipeline_params_from", lambda _p: projected)
     monkeypatch.setattr(raw._db, "get_analysis_result", lambda *_a: 0.0)
     monkeypatch.setattr(raw._db, "get_analysis_results_multi", lambda *_a: stored)
+    monkeypatch.setattr(raw._db, "file_ensemble_divisor", lambda *_a, **_k: None)
     return raw.RawCurveWindow(fakeworker.FakeWorker())
 
 

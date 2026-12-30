@@ -222,7 +222,7 @@ def test_upgrading_a_version_1_catalog_drops_its_fit_tables_and_keeps_the_rest(t
 
     con = sqlite3.connect(path)
     try:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert con.execute("PRAGMA user_version").fetchone()[0] == db.CATALOG_VERSION
         assert con.execute("SELECT path FROM files").fetchall() == [("/d/a.ibw",)]
     finally:
         con.close()

@@ -16,8 +16,8 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from datetime import datetime
-from dataclasses import replace
-from typing import Collection, Optional
+from dataclasses import dataclass, replace
+from typing import Collection, Optional, Sequence
 
 import numpy as np
 from scipy import sparse
@@ -29,6 +29,10 @@ from .analysis_params import (
     AnalysisParams,
 )
 from .file_filter import FileFilter
+from .invols_stats import (
+    TRANSFORM_KEY, cache_key, ensemble_divisor, own_transform_nm_v,
+    resolve_divisor, usable_instrument,
+)
 from .path_pattern import path_matches
 
 APP_NAME = "smfs_catalog"
@@ -122,7 +126,7 @@ def _borrowed(conn, db_path, *, commit=False):
 # Changing the layout raises this by one and adds the step in _UPGRADES that
 # carries a catalog from the number before; tests/test_catalog_version.py fails
 # when the layout changes and this does not.
-CATALOG_VERSION = 2
+CATALOG_VERSION = 3
 
 
 class CatalogTooNew(RuntimeError):
@@ -370,25 +374,81 @@ def _upgrade_to_2(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS gmm_fits")
 
 
+_INVOLS_TABLES_SQL: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS invols_groups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        method TEXT NOT NULL,
+        n INTEGER NOT NULL,
+        average TEXT NOT NULL,
+        transform_nm_v REAL NOT NULL,
+        sd_nm_v REAL, se_nm_v REAL,
+        box_json TEXT,
+        fit_settings_json TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS invols_group_members (
+        group_id INTEGER NOT NULL REFERENCES invols_groups(id),
+        file_id  INTEGER NOT NULL REFERENCES files(id),
+        PRIMARY KEY (group_id, file_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS invols_assignments (
+        file_id  INTEGER PRIMARY KEY REFERENCES files(id),
+        group_id INTEGER NOT NULL REFERENCES invols_groups(id)
+    )
+    """,
+)
+
+
+def _upgrade_to_3(conn: sqlite3.Connection) -> None:
+    """Version 2 to 3: the invOLS ensemble tables, and each trace's own
+    Transform InvOLS derived from the slope and instrument value already stored.
+    """
+    for statement in _INVOLS_TABLES_SQL:
+        conn.execute(statement)
+    rows = conn.execute("""
+        SELECT r.file_id, r.value, r.params_json, r.code_version, f.inv_ols_nm_v
+        FROM   analysis_results r
+        JOIN   files f ON f.id = r.file_id
+        WHERE  r.analysis_type = 'invols_slope' AND f.inv_ols_nm_v IS NOT NULL
+    """).fetchall()
+    now = _now()
+    for r in rows:
+        value = own_transform_nm_v(r["inv_ols_nm_v"], r["value"])
+        if value is None:
+            continue
+        conn.execute("""
+            INSERT OR IGNORE INTO analysis_results
+                (file_id, analysis_type, value, params_json, code_version, computed_at)
+            VALUES (?, 'transform_invols_nm_v', ?, ?, ?, ?)
+        """, (r["file_id"], value, r["params_json"], r["code_version"], now))
+
+
 # Step n carries a catalog from version n - 1 to version n.  Each takes the
-# connection _run_step holds its transaction on, and commits nothing itself.
-_UPGRADES = {1: _upgrade_to_1, 2: _upgrade_to_2}
+# connection _run_steps holds its transaction on, and commits nothing itself.
+_UPGRADES = {1: _upgrade_to_1, 2: _upgrade_to_2, 3: _upgrade_to_3}
 
 
-def _run_step(db_path: str, step: int) -> None:
-    """Run one upgrade step and record its number, as one transaction.
+def _run_steps(db_path: str, first: int, last: int) -> None:
+    """Run upgrade steps first..last and record the final number, as ONE transaction.
 
     The sqlite3 module commits a schema change the moment it runs unless a
-    transaction is already open, so this opens one itself.  An interrupted
-    step then leaves the catalog exactly as it was before the step, still
-    carrying the number before it, and its backup is a backup of the original.
+    transaction is already open, so this opens one itself.  A step that fails
+    rolls back every step before it too, leaving the catalog exactly as it was,
+    still carrying its original number, so its backup stays a copy of the
+    original.
     """
     conn = get_connection(db_path)
     conn.isolation_level = None              # the transaction is opened here
     try:
         conn.execute("BEGIN IMMEDIATE")
-        _UPGRADES[step](conn)
-        conn.execute(f"PRAGMA user_version = {int(step)}")
+        for step in range(first, last + 1):
+            _UPGRADES[step](conn)
+        conn.execute(f"PRAGMA user_version = {int(last)}")
         conn.execute("COMMIT")
     except BaseException:
         if conn.in_transaction:
@@ -403,18 +463,18 @@ def initialise(db_path: str = DEFAULT_DB_PATH) -> None:
 
     The stored version is read before anything is written.  A catalog newer
     than this code raises CatalogTooNew and is left exactly as it was.  An
-    older one is upgraded in place, one numbered step at a time; the app
-    writes its backup first (run_dashboard.open_catalog).
+    older one is upgraded in place, all its pending steps in one transaction so
+    a failure leaves it unchanged at its original version; the app writes its
+    backup first (run_dashboard.open_catalog).
     """
     found = catalog_version(db_path)
     if found is not None and found > CATALOG_VERSION:
         raise CatalogTooNew(too_new_message(db_path, found))
 
-    # An older catalog is brought up to date first, one numbered step at a
-    # time, before anything below touches it.
-    if found is not None:
-        for step in range(found + 1, CATALOG_VERSION + 1):
-            _run_step(db_path, step)
+    # An older catalog is brought up to date first, all pending steps in one
+    # transaction, before anything below touches it.
+    if found is not None and found < CATALOG_VERSION:
+        _run_steps(db_path, found + 1, CATALOG_VERSION)
 
     import json
     db_dir = os.path.dirname(db_path)
@@ -559,6 +619,9 @@ def initialise(db_path: str = DEFAULT_DB_PATH) -> None:
 
         conn.execute(_DEFLECTION_HISTOGRAMS_SQL)
 
+        for statement in _INVOLS_TABLES_SQL:
+            conn.execute(statement)
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS event_map (
                 file_id      INTEGER NOT NULL REFERENCES files(id),
@@ -692,7 +755,7 @@ def set_file_descriptors_bulk(
 
 
 _ANALYSIS_TABLES: tuple[str, ...] = (
-    "analysis_results", "event_histograms", "event_map",
+    "analysis_results", "event_histograms", "event_map", "invols_assignments",
 )
 # Rows that die with the file rather than with its analysis.  deflection_
 # histograms is here and not above deliberately: it is measured at import from
@@ -700,6 +763,7 @@ _ANALYSIS_TABLES: tuple[str, ...] = (
 # throw it away — nothing about a new verdict changes what the deflection was.
 _FILE_CHILD_TABLES: tuple[str, ...] = (
     "file_metadata", "analysis_queue", "deflection_histograms",
+    "invols_group_members",
 )
 
 
@@ -1337,12 +1401,13 @@ def day_states(
         sig_params += [owner, signatures[owner]]
     case = _freshness_case(
         "COALESCE(s.params, (SELECT params FROM sig WHERE owner = "
-        "(SELECT dflt FROM run)))",
+        "(SELECT dflt FROM run))) || invols_key_suffix(f.id)",
         "(SELECT code FROM run)")
 
     own = conn is None
     c = connect_read_only(db_path) if own else conn
     try:
+        _register_invols_key_suffix(c)
         rows = c.execute(f"""
             WITH sig(owner, params) AS (VALUES {values}),
                  run(code, dflt) AS (VALUES (?, ?))
@@ -1510,6 +1575,7 @@ def write_analysis_results_multi(
     code_version: Optional[str],
     db_path: str = DEFAULT_DB_PATH,
     conn: Optional[sqlite3.Connection] = None,
+    commit: bool = True,
 ) -> None:
     """Batched write_analysis_result for several analysis_types under the same (file_id, params_json, code_version) — one..."""
     if not values or code_version is None:
@@ -1525,7 +1591,10 @@ def write_analysis_results_multi(
         for atype, value in values.items()
     ]
     if conn is not None:
-        with conn:
+        if commit:
+            with conn:
+                conn.executemany(sql, args)
+        else:
             conn.executemany(sql, args)
         return
     own = get_connection(db_path)
@@ -1858,63 +1927,83 @@ def owner_param_sets(
 def _materialized_param_set(
     db_path: str,
     updates: Optional[dict[str, float]] = None,
+    conn: Optional[sqlite3.Connection] = None,
 ) -> AnalysisParams:
-    """Resolve and durably store the active owner's complete analysis set."""
-    import json
+    """Resolve and durably store the active owner's complete analysis set.
 
-    conn = get_connection(db_path)
+    With `conn`, the caller's open transaction is used: nothing is committed,
+    rolled back or closed here."""
+    if conn is not None:
+        return _materialize_in(conn, updates)
+    own = get_connection(db_path)
     try:
         # Completion and an optional edit are one write transaction. No other
         # parameter writer can be lost between our read and persistence.
-        conn.execute("BEGIN IMMEDIATE")
-        owner_row = conn.execute("""
-            SELECT f.experimentalist
-            FROM   analysis_queue q
-            JOIN   files f ON f.id = q.file_id
-            ORDER  BY q.enqueued_at, q.file_id
-            LIMIT  1
-        """).fetchone()
-        owner = (str(owner_row[0]) if owner_row and owner_row[0]
-                 else DEFAULT_EXPERIMENTALIST)
-
-        profile = _profile(conn, owner)
-        shared = ({} if owner == DEFAULT_EXPERIMENTALIST
-                  else _profile(conn, DEFAULT_EXPERIMENTALIST))
-        params = _resolve_param_set(profile, shared, updates)
-
-        # Preserve the profile's view settings and any future non-analysis
-        # fields while filling/replacing only analysis keys.
-        stored = dict(profile)
-        changed = False
-        for key, value in params.items():
-            try:
-                same = float(stored[key]) == value
-            except (KeyError, TypeError, ValueError):
-                same = False
-            if not same:
-                stored[key] = value
-                changed = True
-        if changed or not profile:
-            conn.execute("""
-                INSERT INTO experimentalist_profiles
-                    (experimentalist, params_json, updated_at)
-                VALUES (?, json(?), ?)
-                ON CONFLICT(experimentalist) DO UPDATE SET
-                    params_json = excluded.params_json,
-                    updated_at  = excluded.updated_at
-            """, (owner, json.dumps(stored), _now()))
-        conn.commit()
+        own.execute("BEGIN IMMEDIATE")
+        params = _materialize_in(own, updates)
+        own.commit()
         return params
     except Exception:
-        conn.rollback()
+        own.rollback()
         raise
     finally:
-        conn.close()
+        own.close()
 
 
-def load_analysis_params(db_path: str = DEFAULT_DB_PATH) -> AnalysisParams:
-    """THE complete immutable analysis snapshot currently in force."""
-    return _materialized_param_set(db_path)
+def _materialize_in(
+    conn: sqlite3.Connection,
+    updates: Optional[dict[str, float]],
+) -> AnalysisParams:
+    """The part of _materialized_param_set that runs inside an open write
+    transaction on `conn`."""
+    import json
+
+    owner_row = conn.execute("""
+        SELECT f.experimentalist
+        FROM   analysis_queue q
+        JOIN   files f ON f.id = q.file_id
+        ORDER  BY q.enqueued_at, q.file_id
+        LIMIT  1
+    """).fetchone()
+    owner = (str(owner_row[0]) if owner_row and owner_row[0]
+             else DEFAULT_EXPERIMENTALIST)
+
+    profile = _profile(conn, owner)
+    shared = ({} if owner == DEFAULT_EXPERIMENTALIST
+              else _profile(conn, DEFAULT_EXPERIMENTALIST))
+    params = _resolve_param_set(profile, shared, updates)
+
+    # Preserve the profile's view settings and any future non-analysis
+    # fields while filling/replacing only analysis keys.
+    stored = dict(profile)
+    changed = False
+    for key, value in params.items():
+        try:
+            same = float(stored[key]) == value
+        except (KeyError, TypeError, ValueError):
+            same = False
+        if not same:
+            stored[key] = value
+            changed = True
+    if changed or not profile:
+        conn.execute("""
+            INSERT INTO experimentalist_profiles
+                (experimentalist, params_json, updated_at)
+            VALUES (?, json(?), ?)
+            ON CONFLICT(experimentalist) DO UPDATE SET
+                params_json = excluded.params_json,
+                updated_at  = excluded.updated_at
+        """, (owner, json.dumps(stored), _now()))
+    return params
+
+
+def load_analysis_params(
+    db_path: str = DEFAULT_DB_PATH,
+    conn: Optional[sqlite3.Connection] = None,
+) -> AnalysisParams:
+    """THE complete immutable analysis snapshot currently in force.  With
+    `conn`, read inside the caller's open write transaction."""
+    return _materialized_param_set(db_path, conn=conn)
 
 
 def update_analysis_param(
@@ -2317,6 +2406,24 @@ def get_latest_event_map_params(
             "SELECT params_json FROM event_map WHERE file_id = ?", (file_id,),
         ).fetchone()
     return row["params_json"] if row is not None else None
+
+
+def event_map_files_made_under_ensemble(
+    file_ids: Sequence[int],
+    db_path: str = DEFAULT_DB_PATH,
+    conn:    Optional[sqlite3.Connection] = None,
+) -> set[int]:
+    """The given file ids whose current event_map row was made under an ensemble InvOLS, that is, whose params_json carries an invols_divisor."""
+    found: set[int] = set()
+    with _borrowed(conn, db_path) as c:
+        for chunk in _sql_chunks(list(file_ids)):
+            ph = ",".join("?" * len(chunk))
+            found.update(r["file_id"] for r in c.execute(
+                f"SELECT file_id FROM event_map WHERE file_id IN ({ph}) "
+                "AND CASE WHEN json_valid(params_json) "
+                "THEN json_extract(params_json, '$.invols_divisor') END IS NOT NULL",
+                chunk))
+    return found
 
 
 def get_event_map_provenance_bulk(
@@ -2787,6 +2894,127 @@ def list_queue(db_path: str = DEFAULT_DB_PATH) -> list[sqlite3.Row]:
     return rows
 
 
+def ensemble_divisors(
+    file_ids: "Optional[Sequence[int]]",
+    db_path: str = DEFAULT_DB_PATH,
+    conn: Optional[sqlite3.Connection] = None,
+) -> "dict[int, float]":
+    """{file_id: divisor} for each given file that has an applied ensemble
+    InvOLS (all assigned files when file_ids is None).  A file with no
+    usable instrument value has no divisor and is left out."""
+    sql = """
+        SELECT a.file_id, f.inv_ols_nm_v, g.transform_nm_v
+        FROM   invols_assignments a
+        JOIN   invols_groups g ON g.id = a.group_id
+        JOIN   files f         ON f.id = a.file_id
+    """
+    c = conn or get_connection(db_path)
+    try:
+        if file_ids is None:
+            rows = c.execute(sql).fetchall()
+        else:
+            rows = []
+            for chunk in _sql_chunks(list(file_ids)):
+                ph = ",".join("?" * len(chunk))
+                rows += c.execute(f"{sql} WHERE a.file_id IN ({ph})", chunk).fetchall()
+    finally:
+        if conn is None:
+            c.close()
+    return {
+        int(r["file_id"]): ensemble_divisor(r["inv_ols_nm_v"], r["transform_nm_v"])
+        for r in rows
+        if usable_instrument(r["inv_ols_nm_v"])
+    }
+
+
+def file_ensemble_divisor(
+    file_id: int,
+    db_path: str = DEFAULT_DB_PATH,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Optional[float]:
+    """The divisor of the ensemble in force for one file, or None."""
+    return ensemble_divisors([file_id], db_path, conn).get(file_id)
+
+
+@dataclass(frozen=True)
+class OwnTransformRow:
+    file_id:      int
+    value:        Optional[float]
+    params_json:  str
+    code_version: str
+
+
+def _own_transform_is_current(c: sqlite3.Connection, row: OwnTransformRow) -> bool:
+    """True when no write is needed: an ensemble is in force for the file, or
+    the stored row already equals `row` (NULL equals NULL).  Takes no lock."""
+    if file_ensemble_divisor(row.file_id, conn=c) is not None:
+        return True
+    stored = c.execute(
+        "SELECT value, params_json, code_version FROM analysis_results "
+        "WHERE file_id = ? AND analysis_type = ?",
+        (row.file_id, TRANSFORM_KEY)).fetchall()
+    return bool(stored) and tuple(stored[0]) == (
+        row.value, row.params_json, row.code_version)
+
+
+def write_own_transform_unless_ensemble(
+    row: OwnTransformRow,
+    db_path: str = DEFAULT_DB_PATH,
+    conn: Optional[sqlite3.Connection] = None,
+) -> bool:
+    """Upsert a file's own Transform InvOLS row unless an ensemble is in force
+    for it or the row is already stored as given.  This helper takes no
+    lock when no write is needed.  Only when a write
+    is needed does it open its own write transaction, re-check inside it so an
+    apply landing in between cannot be overwritten, write and commit.  A
+    caller that already has a transaction open gets sqlite3.OperationalError
+    from that BEGIN, and nothing changes.  True when the row was written."""
+    c = conn or get_connection(db_path)
+    try:
+        if _own_transform_is_current(c, row):
+            return False
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            if file_ensemble_divisor(row.file_id, conn=c) is not None:
+                wrote = False
+            else:
+                c.execute(
+                    "INSERT OR REPLACE INTO analysis_results (file_id, "
+                    "analysis_type, value, params_json, code_version, computed_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (row.file_id, TRANSFORM_KEY, row.value, row.params_json,
+                     row.code_version, _now()))
+                wrote = True
+            c.commit()
+            return wrote
+        except Exception:
+            c.rollback()
+            raise
+    finally:
+        if conn is None:
+            c.close()
+
+
+def divisor_for_file(
+    file_id: int,
+    own_slope: Optional[float],
+    db_path: str = DEFAULT_DB_PATH,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Optional[float]:
+    """The signed number this file's transform divides by."""
+    return resolve_divisor(own_slope, file_ensemble_divisor(file_id, db_path, conn))
+
+
+def file_params_key_for(
+    file_id: int,
+    all_params: str,
+    db_path: str = DEFAULT_DB_PATH,
+    conn: Optional[sqlite3.Connection] = None,
+) -> str:
+    """The cache key this file's results are stored under."""
+    return cache_key(all_params, file_ensemble_divisor(file_id, db_path, conn))
+
+
 QUEUE_FRESHNESS = ("fresh", "stale", "new")
 
 FRESHNESS_LABEL = {"fresh": "up to date", "stale": "stale params",
@@ -2807,15 +3035,33 @@ def _freshness_case(params_sql: str, code_sql: str) -> str:
             f"ELSE 'stale' END")
 
 
+def _register_invols_key_suffix(conn: sqlite3.Connection) -> None:
+    """Give `conn` the SQL function invols_key_suffix(file_id): the text
+    cache_key appends to a file's parameter signature while an ensemble InvOLS
+    is applied to it, and '' for any other file.
+
+    A file analysed under an ensemble stores its results under that longer
+    signature, so a freshness test compares against signature || suffix.  The
+    suffix holds the divisor as Python's json writes it, which SQL cannot
+    reproduce, so it is computed here."""
+    suffix = {file_id: cache_key("", divisor)
+              for file_id, divisor in ensemble_divisors(None, conn=conn).items()}
+    conn.create_function("invols_key_suffix", 1,
+                         lambda file_id: suffix.get(file_id, ""),
+                         deterministic=True)
+
+
 def queue_freshness(
     params_json:  str,
     code_version: Optional[str],
     db_path:      str = DEFAULT_DB_PATH,
 ) -> "dict[int, str]":
     """{file_id: 'fresh'|'stale'|'new'} for every row currently in the queue."""
-    case = _freshness_case("(SELECT params FROM run)", "(SELECT code FROM run)")
+    case = _freshness_case("(SELECT params FROM run) || invols_key_suffix(q.file_id)",
+                           "(SELECT code FROM run)")
     conn = get_connection(db_path)
     try:
+        _register_invols_key_suffix(conn)
         rows = conn.execute(f"""
             WITH run(params, code) AS (VALUES (?, ?))
             SELECT q.file_id AS file_id, {case} AS state

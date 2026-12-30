@@ -40,6 +40,7 @@ from .models import CHAIN_MODEL_BY_IDX
 from .muggeo_segmented import RESTARTS as MUGGEO_RESTARTS
 from .muggeo_segmented import TOLERANCES as MUGGEO_TOLERANCES
 from .rupture_algorithms import RUPTURE_ALGORITHM_BY_IDX
+from .invols_stats import own_transform_nm_v, resolve_divisor
 from .provenance import cache_version
 from .roi_selection import (
     event_geometry_identity,
@@ -187,9 +188,27 @@ class CurveEventsResult:
     mask_anchor_idx:   int
 
 
-def event_map_params_json(ep: EventParams) -> str:
-    """Stable cache key for event_map — every field that changes the result."""
-    return json.dumps(asdict(ep), sort_keys=True, separators=(",", ":"))
+def event_map_params_json(
+    ep: EventParams, ensemble_divisor: float | None = None,
+) -> str:
+    """Stable cache key for event_map — every field that changes the result.
+    A file whose transform divides by an ensemble value adds that divisor."""
+    document = asdict(ep)
+    if ensemble_divisor is not None:
+        document["invols_divisor"] = ensemble_divisor
+    return json.dumps(document, sort_keys=True, separators=(",", ":"))
+
+
+def _event_map_keys(ep: EventParams, file_ids: list[int], conn) -> dict[int, str]:
+    """{file_id: event_map key}, from one query for every file's divisor."""
+    divisors = _db.ensemble_divisors(file_ids, conn=conn)
+    return {fid: event_map_params_json(ep, divisors.get(fid)) for fid in file_ids}
+
+
+def _resolve_ids(paths: list[str], db_path: str, conn) -> list[tuple[str, int]]:
+    """(path, file_id) for each path the catalog knows."""
+    pairs = ((p, _db.get_file_id(p, db_path, conn=conn)) for p in paths)
+    return [(p, fid) for p, fid in pairs if fid is not None]
 
 
 # ── Single-curve computation (the shared source of truth) ─────────────────────
@@ -236,20 +255,29 @@ def _store_scalars(cache: CacheContext | None, key_field: str, values: dict) -> 
         cache_put_multi(cache, values, getattr(keys, key_field))
 
 
-def _cached_events(ep: EventParams, cache: CacheContext | None, force: bool):
+def _ensemble_divisor_for(cache: CacheContext | None) -> float | None:
+    """The divisor of the ensemble invOLS in force for the cache's file, or None."""
+    if cache is None or cache.db_path is None or cache.file_id is None:
+        return None
+    return _db.file_ensemble_divisor(cache.file_id, cache.db_path, cache.conn)
+
+
+def _cached_events(ep: EventParams, cache: CacheContext | None, force: bool,
+                   divisor: float | None):
     """The stored event_map document under the current signature, or None.
 
-    The signature is asdict(ep) — EVERY parameter the finder reads — so a match
-    means the parameters have not changed.  That contract holds only while `ep`
-    comes from ONE owner (see event_params_from/db.load_analysis_params).
+    The signature is asdict(ep) — EVERY parameter the finder reads — plus the
+    ensemble divisor when one is in force, so a match means neither has
+    changed.  That contract holds only while `ep` comes from ONE owner (see
+    event_params_from/db.load_analysis_params).
     """
     from .roi_events import payload_to_events
 
     if force or not can_use_cache(cache):
         return None
     doc = _db.get_event_map(
-        cache.file_id, event_map_params_json(ep), cache.code_ver, cache.db_path,
-        conn=cache.conn,
+        cache.file_id, event_map_params_json(ep, divisor), cache.code_ver,
+        cache.db_path, conn=cache.conn,
     )
     return None if doc is None else payload_to_events(json.loads(doc))
 
@@ -335,8 +363,10 @@ def _fresh_invols(curve, dc, ep: EventParams, cache: CacheContext | None):
         inv = fit.slope
         # Persist what you compute: write it and its QC diagnostics now, the
         # same as curve_analysis.analyse_curve does, so the next caller (same
-        # params) gets a cache hit instead of re-fitting.
-        if inv == inv:   # not NaN
+        # params) gets a cache hit instead of re-fitting.  The file's own
+        # Transform InvOLS goes with it, unless an ensemble is in force.
+        keys = _scalar_keys(cache)
+        if keys is not None and inv == inv:   # not NaN
             _store_scalars(cache, "params_invols", {
                 "invols_slope":      float(inv),
                 "invols_intercept":  float(fit.intercept),
@@ -344,19 +374,31 @@ def _fresh_invols(curve, dc, ep: EventParams, cache: CacheContext | None):
                 "invols_fit_lo_idx": float(fit.fit_lo_idx),
                 "invols_fit_hi_idx": float(fit.fit_hi_idx),
             })
+            _db.write_own_transform_unless_ensemble(
+                _db.OwnTransformRow(
+                    cache.file_id, own_transform_nm_v(curve.inv_ols_nm_v, inv),
+                    keys.params_invols, cache.code_ver),
+                cache.db_path, cache.conn)
         return inv
     except Exception as exc:
         raise CurveAnalysisError("approach invOLS", exc) from exc
 
 
-def _invols_for(curve, dc, ep: EventParams, stage1, cache: CacheContext | None) -> float:
+def _invols_for(curve, dc, ep: EventParams, stage1, cache: CacheContext | None,
+                divisor: float | None) -> float:
+    """The divisor that turns deflection into nm: the ensemble's when one is in
+    force for the file (the file's own fit is then not consulted), else the
+    file's own approach fit."""
     from .curve_analysis import CurveAnalysisError
 
-    if stage1 is not None and stage1.invols_slope is not None:
-        inv = stage1.invols_slope
-    else:
-        cv = _cached_scalar(cache, "invols_slope", "params_invols")
-        inv = float(cv) if cv is not None else _fresh_invols(curve, dc, ep, cache)
+    inv = None
+    if divisor is None:
+        if stage1 is not None and stage1.invols_slope is not None:
+            inv = stage1.invols_slope
+        else:
+            cv = _cached_scalar(cache, "invols_slope", "params_invols")
+            inv = float(cv) if cv is not None else _fresh_invols(curve, dc, ep, cache)
+    inv = resolve_divisor(inv, divisor)
     if inv is None or not isinstance(inv, (int, float)) or not math.isfinite(inv) or inv == 0.0:
         raise CurveAnalysisError(
             "approach invOLS",
@@ -365,7 +407,8 @@ def _invols_for(curve, dc, ep: EventParams, stage1, cache: CacheContext | None) 
     return inv
 
 
-def _fit_and_store(curve, events, ep: EventParams, calib, cache: CacheContext | None) -> None:
+def _fit_and_store(curve, events, ep: EventParams, calib, cache: CacheContext | None,
+                   divisor: float | None) -> None:
     """Fit the freshly built events in place and persist them (calib is a roi_events.SegmentCalibration).
 
     This is the only event_map write: _persist_multi_event_roi does no separate write.
@@ -376,7 +419,7 @@ def _fit_and_store(curve, events, ep: EventParams, calib, cache: CacheContext | 
     if can_use_cache(cache):
         _db.write_event_map(
             cache.file_id, json.dumps(events_to_payload(events)),
-            event_map_params_json(ep), cache.code_ver, cache.db_path,
+            event_map_params_json(ep, divisor), cache.code_ver, cache.db_path,
             conn=cache.conn,
         )
 
@@ -416,7 +459,9 @@ def compute_curve_events_coords(
     (same pass as analyse_curve, zero recompute); (2) the analysis_results cache
     when `cache` carries db_path/code_ver/file_id and param_set; (3) fresh.  No
     cache means always fresh.  The decomposed curve and detection signals are
-    never stored, only reused via `stage1`.
+    never stored, only reused via `stage1`.  When an ensemble invOLS is in
+    force for the file, its divisor is the invOLS and joins the event_map
+    signature.
 
     When no snap-off was found, no events are built: the result has an empty
     event list (stored as for any curve with no ROI), snap_piezo is NaN, and
@@ -430,7 +475,8 @@ def compute_curve_events_coords(
     values and scalar caches stay reusable.  ``cache.conn`` keeps every read and
     write on the caller's connection.
     """
-    stored = _cached_events(ep, cache, force)
+    divisor = _ensemble_divisor_for(cache)
+    stored = _cached_events(ep, cache, force, divisor)
     offset = _offset_for(curve, ep, stage1, cache)
     dc, sigs = _decomposed_and_signals(curve, ep, stage1, offset)
     si = _snapoff_for(dc, ep, stage1, cache)
@@ -440,7 +486,7 @@ def compute_curve_events_coords(
         events = stored if stored is not None else CurveEvents(rois=[], detector=ep.detector)
     else:
         events = stored if stored is not None else _built_events(sigs, band, ep, stage1)
-    inv = _invols_for(curve, dc, ep, stage1, cache)
+    inv = _invols_for(curve, dc, ep, stage1, cache, divisor)
     if si is None:
         snap = float("nan")
     else:
@@ -448,7 +494,7 @@ def compute_curve_events_coords(
     if stored is None:
         from .roi_events import SegmentCalibration
         _fit_and_store(curve, events, ep,
-                       SegmentCalibration(offset, inv, snap, dc.low_retr), cache)
+                       SegmentCalibration(offset, inv, snap, dc.low_retr), cache, divisor)
     return CurveEventsResult(
         events=events, offset=offset, invols=inv, snap_piezo=snap,
         sigs=sigs, dc=dc, snapoff_idx=si,
@@ -486,7 +532,7 @@ def populate_event_map(
     """
     param_set = _db.load_analysis_params(db_path)
     ep = event_params_from(param_set, detector=detector)
-    pj = event_map_params_json(ep)
+    pj = event_map_params_json(ep, None)
     cv = cache_version()
 
     n_ok = n_skip = n_notcurve = n_err = 0
@@ -494,13 +540,14 @@ def populate_event_map(
     conn = _db.get_connection(db_path)
     try:
         total = len(paths)
-        for i, path in enumerate(paths):
-            fid = _db.get_file_id(path, db_path, conn=conn)
+        fids = [_db.get_file_id(path, db_path, conn=conn) for path in paths]
+        keys = _event_map_keys(ep, [f for f in fids if f is not None], conn)
+        for i, (path, fid) in enumerate(zip(paths, fids)):
             if fid is None:
                 n_err += 1
                 if len(errors) < 20:
                     errors.append((path, "file_id not found"))
-            elif not force and _db.get_event_map(fid, pj, cv, db_path, conn=conn) is not None:
+            elif not force and _db.get_event_map(fid, keys[fid], cv, db_path, conn=conn) is not None:
                 n_skip += 1
             else:
                 try:
@@ -557,17 +604,15 @@ def assemble_rows(
     from .roi_assembly import project_curve_events
 
     ep = event_params_from(_db.load_analysis_params(db_path), detector=detector)
-    pj = event_map_params_json(ep)
     cv = cache_version()
 
     rows: list[dict] = []
     conn = _db.get_connection(db_path)
     try:
-        for path in paths:
-            fid = _db.get_file_id(path, db_path, conn=conn)
-            if fid is None:
-                continue
-            doc = _db.get_event_map(fid, pj, cv, db_path, conn=conn)
+        found = _resolve_ids(paths, db_path, conn)
+        keys = _event_map_keys(ep, [fid for _, fid in found], conn)
+        for path, fid in found:
+            doc = _db.get_event_map(fid, keys[fid], cv, db_path, conn=conn)
             if not doc:
                 continue
             events = payload_to_events(json.loads(doc))
@@ -961,17 +1006,15 @@ def roi_count_histogram(
     from .roi_events import payload_to_events
 
     ep = event_params_from(_db.load_analysis_params(db_path), detector=detector)
-    pj = event_map_params_json(ep)
     cv = cache_version()
 
     hist: dict[int, int] = {}
     conn = _db.get_connection(db_path)
     try:
-        for path in paths:
-            fid = _db.get_file_id(path, db_path, conn=conn)
-            if fid is None:
-                continue
-            doc = _db.get_event_map(fid, pj, cv, db_path, conn=conn)
+        found = _resolve_ids(paths, db_path, conn)
+        keys = _event_map_keys(ep, [fid for _, fid in found], conn)
+        for _path, fid in found:
+            doc = _db.get_event_map(fid, keys[fid], cv, db_path, conn=conn)
             if not doc:
                 continue
             events = payload_to_events(json.loads(doc))
@@ -987,14 +1030,14 @@ def roi_count_histogram(
 def coverage(paths: list[str], db_path: str, detector: str | None = None) -> tuple[int, int]:
     """Return (n_with_document, n_total) so the UI can show how much is populated."""
     ep = event_params_from(_db.load_analysis_params(db_path), detector=detector)
-    pj = event_map_params_json(ep)
     cv = cache_version()
     n = 0
     conn = _db.get_connection(db_path)
     try:
-        for path in paths:
-            fid = _db.get_file_id(path, db_path, conn=conn)
-            if fid is not None and _db.get_event_map(fid, pj, cv, db_path, conn=conn) is not None:
+        found = _resolve_ids(paths, db_path, conn)
+        keys = _event_map_keys(ep, [fid for _, fid in found], conn)
+        for _path, fid in found:
+            if _db.get_event_map(fid, keys[fid], cv, db_path, conn=conn) is not None:
                 n += 1
     finally:
         conn.close()

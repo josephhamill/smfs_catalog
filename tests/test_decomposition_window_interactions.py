@@ -416,3 +416,76 @@ def test_trim_region_covers_the_samples_the_searches_skip(tmp_path):
         assert not band.isVisible()
     finally:
         win.close()
+
+
+def test_only_the_curve_views_invols_boxes_say_the_band_can_be_dragged(tmp_path):
+    """The curve view's two invOLS boxes tell Joseph the pink band can be
+    dragged; the InvOLS window's two boxes, which have no band, must not say
+    so, or they would promise a control that is not there."""
+    from PyQt6.QtWidgets import QApplication
+    _app = QApplication.instance() or QApplication([])  # named, so it outlives the window
+    import invols_gui_synth as g
+    from smfs_catalog.invols_window import InvolsWindow
+
+    cat = g.build(tmp_path)
+    win = dw.DecompositionWindow(cat.db)
+    other = InvolsWindow(cat.paths, cat.db)
+    try:
+        for box in (win._invols_offset_spinbox, win._invols_window_spinbox):
+            assert "drag the shaded band" in box.toolTip()
+        controls = g.controls_of(other)
+        for box in (controls.offset_spinbox, controls.window_spinbox):
+            assert "drag" not in box.toolTip().lower()
+            assert "band" not in box.toolTip().lower()
+            assert box.toolTip()
+    finally:
+        other.close()
+        win.close()
+
+
+def test_an_ensemble_invols_leaves_the_bands_drawn_and_names_the_ensemble(tmp_path, monkeypatch):
+    """With an ensemble InvOLS applied to the shown curve the pink and grey
+    bands must still be drawn where the settings put them and the label must
+    name the ensemble and its size; otherwise the curve view would hide the fit
+    region, or say the wrong InvOLS is in use, on exactly the curves whose
+    value Joseph set by hand."""
+    from PyQt6.QtWidgets import QApplication
+    _app = QApplication.instance() or QApplication([])  # named, so it outlives the window
+    import invols_gui_synth as g
+    import invols_synth as synth
+    from curve_factory import make_curve
+    from smfs_catalog import invols_store as store
+
+    g.pin_code_version(monkeypatch)
+    cat = g.build(tmp_path)
+    request = store.EnsembleRequest(
+        tuple(cat.ids[:3]), tuple(cat.ids[:3]), "all", None,
+        store.fit_settings_now(cat.db), "arithmetic")
+    store.apply_ensemble(request, cat.db)
+
+    win = dw.DecompositionWindow(cat.db)
+    try:
+        curve = make_curve("one_rupture")
+        curve.path = synth.path_of(1)
+        curve.inv_ols_nm_v = g.INSTRUMENT
+        win.update_curve(curve)
+        n = win._n_appr
+        end = n + len(curve.piezo_retr) - 1
+        trim = win._trim_spinbox.value()
+
+        pink = win._invols_region
+        assert pink.isVisible()
+        assert pink.getRegion() == dw._region_from_invols(
+            n, win._invols_offset_pts, win._invols_window_pts)
+        base = win._baseline_region
+        assert base.isVisible()
+        assert base.getRegion() == (win._anchor_line.value(), end)
+        turn = win._trim_region
+        assert turn.isVisible()
+        assert turn.getRegion() == (n - trim - 0.5, n + trim - 0.5)
+
+        label = win._invols_label.text()
+        assert label.startswith("InvOLS in use ")
+        assert "(ensemble of 3 traces)" in label
+    finally:
+        win.close()
