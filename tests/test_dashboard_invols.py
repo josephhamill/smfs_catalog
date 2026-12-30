@@ -567,3 +567,64 @@ def test_changing_the_windows_offset_moves_the_pink_band_and_sets_the_curve_view
         n, new_offset, window)
     assert decomp._invols_offset_spinbox.value() == new_offset
     assert decomp._invols_window_spinbox.value() == window
+
+
+# ── following whose parameter set is in force ────────────────────────────────
+# db.active_param_owner is the experimentalist of the first queued file, else
+# the default.  The open window shows that owner's set in its label and that
+# set's invOLS offset and window in its fit boxes, so it must follow the queue
+# when the dashboard changes it.
+
+BETA_OFFSET, BETA_WINDOW = 7, 321
+
+
+def _empty_queue_with_beta_profile(e):
+    db.dequeue_files(e.cat.ids, e.cat.db)
+    db.merge_experimentalist_profile(
+        "Beta", {"invols_offset_pts": BETA_OFFSET,
+                 "invols_window_pts": BETA_WINDOW}, e.cat.db)
+    e.dash._worker.invalidate_queue_cache()
+    e.dash._refresh_queue_table()
+    assert db.active_param_owner(e.cat.db) == db.DEFAULT_EXPERIMENTALIST
+
+
+def _owner_text(win):
+    return win._owner_label.text()
+
+
+def _boxes(win):
+    return (win.fit_controls.offset_pts(), win.fit_controls.window_pts())
+
+
+def test_the_window_follows_the_owner_when_another_persons_file_is_enqueued(env):
+    _empty_queue_with_beta_profile(env)
+    win = open_window(env)
+    default_boxes = _boxes(win)
+    assert _owner_text(win) == f"Parameters: {db.DEFAULT_EXPERIMENTALIST}'s set"
+    assert default_boxes != (BETA_OFFSET, BETA_WINDOW)
+
+    env.dash._selected_db_ids = lambda: [env.cat.ids[3]]      # Beta's file
+    env.dash._on_send_to_queue()
+    g.pump()
+
+    assert db.active_param_owner(env.cat.db) == "Beta"
+    assert _owner_text(win) == "Parameters: Beta's set"
+    assert _boxes(win) == (BETA_OFFSET, BETA_WINDOW)
+
+
+def test_the_window_follows_the_owner_back_when_the_queue_is_emptied(env, monkeypatch):
+    _empty_queue_with_beta_profile(env)
+    win = open_window(env)
+    default_boxes = _boxes(win)
+    env.dash._selected_db_ids = lambda: [env.cat.ids[3]]
+    env.dash._on_send_to_queue()
+    g.pump()
+    assert _owner_text(win) == "Parameters: Beta's set"
+
+    monkeypatch.setattr(QMessageBox, "question",
+                        staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    env.dash._on_empty_queue()
+    g.pump()
+
+    assert _owner_text(win) == f"Parameters: {db.DEFAULT_EXPERIMENTALIST}'s set"
+    assert _boxes(win) == default_boxes

@@ -181,7 +181,9 @@ fits, intervals, force spectrum, PCA and clustering.**
   wrong.
 - **B16** `test_2dh_leaves_out_ensemble.py`: the 2D histograms could mix
   traces converted two ways (the ensemble invOLS for the fit, the trace's own
-  for x and F), or leave them out without saying how many.
+  for x and F), or leave them out without saying how many; a trace reverted to
+  its own fit but still carrying an event map made under the ensemble could
+  stay in, with a grid computed and saved for it.
 - **B17** `test_invols_stats.py`: the invOLS mean, standard deviation,
   standard error or box counts the InvOLS window shows could be wrong.
 - **B18** `test_invols_registry.py`: Transform InvOLS could be shown with a
@@ -239,7 +241,9 @@ removing and moving them.**
   the original.
 - **C21** `test_invols_store.py`: applying or reverting an ensemble invOLS
   could change other files than those in the window, or a trace's invOLS
-  could be said to come from somewhere other than where it did.
+  could be said to come from somewhere other than where it did; an own fit
+  made by an older version of the code could count as current and enter an
+  ensemble mean.
 - **C22** `test_day_states.py`: the date picker could colour a day by the wrong
   freshness, for instance stale for a file analysed under its applied ensemble
   invOLS, or fresh after that ensemble was reverted.
@@ -355,11 +359,15 @@ values you type.**
 - **E27** `test_invols_window_fixes.py`: faults found when the InvOLS window
   was reviewed could come back: names or units not from the registry, the
   plot and readout counting different traces, a box kept across scopes, one
-  double click writing two groups, an Apply error going unseen.
+  double click writing two groups, an Apply error going unseen; a catalog
+  error inside one of its slots could escape and abort the program instead of
+  showing on the status line and going to the crash log.
 - **E28** `test_dashboard_invols.py`: the dashboard could open a second
   InvOLS window, show a wrong "InvOLS source", leave the queue stale after
   Apply, or the InvOLS window and the curve view could stop following each
-  other's fit settings, the curve view's pink band included.
+  other's fit settings, the curve view's pink band included; the InvOLS
+  window could go on showing one person's parameter set after the queue
+  changed to another's.
 
 **F. Exports: what leaves the app.**
 

@@ -41,11 +41,12 @@ UNUSABLE = [None, 0.0, -5.0, float("inf")]
 
 @pytest.fixture(autouse=True)
 def _pinned_code_version(monkeypatch):
-    """The code identity is pinned, so the file does not depend on a git
-    checkout (a built or exported copy has none)."""
+    """The code identity is pinned to the one invols_synth writes its rows
+    under, so the file does not depend on a git checkout (a built or exported
+    copy has none)."""
     from smfs_catalog import provenance
-    monkeypatch.setattr(provenance, "cache_version", lambda: "test-build")
-    monkeypatch.setattr(store, "cache_version", lambda: "test-build",
+    monkeypatch.setattr(provenance, "cache_version", lambda: synth.CODE)
+    monkeypatch.setattr(store, "cache_version", lambda: synth.CODE,
                         raising=False)
 
 
@@ -144,6 +145,54 @@ def test_applied_ensemble_shows_in_the_trace_rows(tmp_path):
         assert r.in_use_nm_v == pytest.approx(MEAN_3, rel=1e-6)
     for row, expected in zip(rows[:3], OWN.values()):      # the fit is untouched
         assert row.own_nm_v == pytest.approx(expected, rel=1e-6)
+
+
+# ── Old code version ───────────────────────────────────────────────────────────
+
+def _older_code(db_path, file_id, slope):
+    """File `file_id`'s slope row, re-written under another code version but
+    the current fit key."""
+    synth.put_result_under(db_path, file_id,
+                           ("invols_slope", slope, synth.current_fit_key(db_path)),
+                           "older-code")
+
+
+def test_a_fit_made_under_another_code_version_is_not_current(tmp_path):
+    db_path, ids = _standard(tmp_path)
+    _older_code(db_path, ids[1], -1.0)
+    rows = store.trace_rows(_paths(), db_path)
+    assert [r.fit_current for r in rows[:3]] == [True, False, True]
+    assert rows[1].own_nm_v == pytest.approx(OWN[2], rel=1e-6)   # still shown
+
+
+def test_apply_leaves_out_a_member_fitted_under_another_code_version(tmp_path):
+    db_path, ids = _standard(tmp_path)
+    _older_code(db_path, ids[1], -1.0)
+    result = store.apply_ensemble(_request(db_path), db_path)
+    assert result.summary.n == 2
+    assert result.left_out_old_settings == (2,)
+    (mean,), = synth.fetch(db_path, "SELECT transform_nm_v FROM invols_groups")
+    assert mean == pytest.approx((OWN[1] + OWN[3]) / 2, rel=1e-6)
+
+
+def test_apply_with_every_fit_under_another_code_version_raises(tmp_path):
+    db_path, ids = _standard(tmp_path)
+    for fid, slope in zip(ids[:3], (-0.95, -1.0, -1.05)):
+        _older_code(db_path, fid, slope)
+    before = _state(db_path)
+    with pytest.raises(store.InvolsApplyError):
+        store.apply_ensemble(_request(db_path), db_path)
+    assert _state(db_path) == before
+
+
+def test_fits_under_the_running_code_version_stay_current_and_are_used(tmp_path):
+    db_path, ids = _standard(tmp_path)
+    for fid, slope in zip(ids[:3], (-0.95, -1.0, -1.05)):
+        synth.put_result_under(db_path, fid,
+                               ("invols_slope", slope, synth.current_fit_key(db_path)),
+                               synth.CODE)
+    assert [r.fit_current for r in store.trace_rows(_paths(), db_path)[:3]] == [True] * 3
+    assert store.apply_ensemble(_request(db_path), db_path).summary.n == 3
 
 
 # ── Old fit settings (research NM-16) ──────────────────────────────────────────

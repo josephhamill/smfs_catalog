@@ -277,3 +277,84 @@ def test_a_mixed_build_counts_each_file_once_under_its_own_reason(tmp_path, cls)
     assert "4 × " + ledger.DROP_REASONS[REASON] in tip
     assert "1 × " + ledger.DROP_REASONS["no_segment_chosen"] in tip
     win.close()
+
+
+# ── Event map made under an ensemble, or an ensemble in force now ─────────────
+# A trace is left out when an ensemble is in force for it OR its current event
+# map was made under one (its params_json carries "invols_divisor"), so a file
+# reverted to its own fit but not yet re-analysed stays out until its event map
+# is made under the own fit.
+
+def _event_map_under_ensemble(db_path, file_id):
+    synth.put_event_map(db_path, file_id,
+                        json.dumps({"invols_divisor": GROUP_T, "p": 1}),
+                        synth.event_map_doc(1))
+
+
+def _stored_histogram_ids(db_path):
+    return [r[0] for r in synth.fetch(
+        db_path, "SELECT file_id FROM event_histograms ORDER BY file_id")]
+
+
+@pytest.mark.parametrize("cls", WINDOWS)
+def test_an_event_map_made_under_an_ensemble_leaves_the_trace_out_after_a_revert(
+        tmp_path, cls):
+    db_path, ids, paths = _catalog(tmp_path, assigned=())    # no assignment now
+    _event_map_under_ensemble(db_path, ids[1])               # file 2
+    win = _window(cls, db_path, paths)
+    assert _numbers(win) == [1, 3, 4, 5]
+    drops = [d for d in win._ledger.drops() if d.reason == REASON]
+    assert [d.path for d in drops] == [synth.path_of(2)]
+    assert win._ledger.by_reason() == {REASON: 1}
+    assert ids[1] not in _stored_histogram_ids(db_path)
+    win.close()
+
+
+@pytest.mark.parametrize("cls", WINDOWS)
+def test_no_grid_is_computed_for_a_trace_left_out_by_its_event_map(
+        tmp_path, monkeypatch, cls):
+    db_path, ids, paths = _catalog(tmp_path, assigned=())
+    _event_map_under_ensemble(db_path, ids[1])
+    built = []
+    monkeypatch.setattr(cls, "_build_histogram",
+                        lambda self, x, F, *a: built.append(int(F[0]))
+                        or np.full((2, 2), int(F[0]), dtype=np.uint32))
+    win = _window(cls, db_path, paths)
+    assert 2 not in built
+    win.close()
+
+
+@pytest.mark.parametrize("cls", WINDOWS)
+def test_an_assignment_in_force_leaves_the_trace_out_though_its_event_map_is_own(
+        tmp_path, cls):
+    db_path, ids, paths = _catalog(tmp_path, assigned=(2,))  # event maps have no divisor
+    win = _window(cls, db_path, paths)
+    assert _numbers(win) == [1, 3, 4, 5]
+    assert win._ledger.by_reason() == {REASON: 1}
+    assert ids[1] not in _stored_histogram_ids(db_path)
+    win.close()
+
+
+@pytest.mark.parametrize("cls", WINDOWS)
+def test_with_neither_an_ensemble_nor_an_ensemble_event_map_every_trace_is_in(
+        tmp_path, cls):
+    db_path, _, paths = _catalog(tmp_path, assigned=())
+    win = _window(cls, db_path, paths)
+    assert _numbers(win) == [1, 2, 3, 4, 5]
+    assert win._ledger.n_dropped == 0
+    win.close()
+
+
+@pytest.mark.parametrize("cls", WINDOWS)
+def test_add_event_leaves_out_a_trace_whose_event_map_was_made_under_an_ensemble(
+        tmp_path, cls):
+    db_path, ids, paths = _catalog(tmp_path, assigned=())
+    _event_map_under_ensemble(db_path, ids[1])
+    win = cls([{"path": p} for p in paths], db_path, population="all")
+    win.add_event(synth.path_of(2))
+    assert win._event_histograms == {}
+    assert win._load_or_compute(synth.path_of(2)) is None
+    assert _stored_histogram_ids(db_path) == []
+    win.add_event(synth.path_of(1))                          # an own-fit trace is taken
+    assert _numbers(win) == [1]
+    win.close()

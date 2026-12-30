@@ -31,6 +31,7 @@ import dataclasses
 import importlib
 import math
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -43,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import invols_gui_synth as g                                  # noqa: E402
 import invols_synth as synth                                  # noqa: E402
 from PyQt6.QtWidgets import QLabel                            # noqa: E402
-from smfs_catalog import db, invols_stats, quantities, style, variables  # noqa: E402
+from smfs_catalog import crashlog, db, invols_stats, quantities, style, variables  # noqa: E402
 from smfs_catalog import invols_store as store                # noqa: E402
 from smfs_catalog.scope import new_scope                      # noqa: E402
 
@@ -530,3 +531,93 @@ def test_the_already_applied_tooltip_lists_every_way_to_apply_again(make, cat):
     assert "Already applied" in tip
     for word in ("method", "average", "box", "scope", "fit settings"):
         assert word in tip
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 10. A catalog error inside a slot is reported, not raised
+# ═════════════════════════════════════════════════════════════════════════════
+# PyQt6 aborts the process when an exception escapes a slot, so each slot that
+# reads or writes the catalog catches the error and reports it through
+# qt_utils.report_handled: the crash log gets it and the status line says
+# "<action> failed: <Type>: <message>".  Slots are called directly: a click
+# would abort the test process on the code that lets the error escape.
+
+LOCKED = "database is locked"
+
+
+def _locked(*_a, **_k):
+    raise sqlite3.OperationalError(LOCKED)
+
+
+@pytest.fixture
+def logged(monkeypatch):
+    calls = []
+    monkeypatch.setattr(crashlog, "log_handled",
+                        lambda context, exc: calls.append((context, exc)))
+    return calls
+
+
+def _assert_reported(win, logged):
+    text = win._status_label.text()
+    assert "failed" in text and "OperationalError" in text and LOCKED in text
+    assert len(logged) == 1
+    assert isinstance(logged[0][1], sqlite3.OperationalError)
+
+
+def test_a_catalog_error_in_refresh_params_is_reported(make, cat, monkeypatch, logged):
+    win = make(cat)
+    monkeypatch.setattr(_iw().store, "trace_rows", _locked)
+    win.refresh_params()                      # must not raise
+    _assert_reported(win, logged)
+
+
+def test_a_catalog_error_in_apply_scope_is_reported(make, cat, monkeypatch, logged):
+    win = make(cat)
+    monkeypatch.setattr(_iw().store, "trace_rows", _locked)
+    win.apply_scope(new_scope())              # must not raise
+    _assert_reported(win, logged)
+
+
+def test_a_catalog_error_in_set_average_is_reported(make, cat, monkeypatch, logged):
+    win = make(cat)
+    monkeypatch.setattr(_iw().store, "set_average", _locked)
+    win.set_average("harmonic")               # must not raise
+    _assert_reported(win, logged)
+
+
+def test_a_catalog_error_while_applying_is_reported(make, cat, monkeypatch, logged):
+    win = make(cat)
+    win.set_method("all")
+    g.pump()
+    assert g.apply_button(win).isEnabled()
+    monkeypatch.setattr(_iw().store, "apply_ensemble", _locked)
+    win._on_apply()                           # must not raise
+    _assert_reported(win, logged)
+    assert _groups(cat) == [] and win.applied_counts == []
+
+
+def test_a_catalog_error_while_reverting_is_reported(make, cat, monkeypatch, logged):
+    win = _applied_under_all(make, cat)
+    g.apply_button(win).click()               # a real ensemble apply first
+    g.pump()
+    win.set_method("own")
+    g.pump()
+    assert g.apply_button(win).isEnabled()
+    monkeypatch.setattr(_iw().store, "apply_own", _locked)
+    win._on_apply()                           # must not raise
+    _assert_reported(win, logged)
+
+
+def test_a_catalog_error_on_choosing_a_method_is_reported(make, cat, monkeypatch, logged):
+    win = make(cat)
+    win._on_point_selected(0)                 # a selected trace: its source is read
+    monkeypatch.setattr(_iw().store, "source_labels", _locked)
+    win._on_choice("all", True)               # must not raise
+    _assert_reported(win, logged)
+
+
+def test_a_catalog_error_on_selecting_a_trace_is_reported(make, cat, monkeypatch, logged):
+    win = make(cat)
+    monkeypatch.setattr(_iw().store, "source_labels", _locked)
+    win._on_point_selected(1)                 # must not raise
+    _assert_reported(win, logged)
