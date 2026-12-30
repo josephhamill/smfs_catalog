@@ -630,6 +630,19 @@ def test_the_window_follows_the_owner_back_when_the_queue_is_emptied(env, monkey
     assert _boxes(win) == default_boxes
 
 
+def test_any_reload_that_meets_a_new_owner_shows_that_owners_fit_boxes(env):
+    # The window was not told the queue changed (as when a check of the owner
+    # failed); the next plain reload, here a scope reapplied, must bring the
+    # boxes along with the label, or the two disagree for good.
+    _empty_queue_with_beta_profile(env)
+    win = open_window(env)
+    db.enqueue_files([env.cat.ids[3]], env.cat.db)            # Beta's file, behind its back
+    win.apply_scope(env.dash._scope)
+    g.pump()
+    assert _owner_text(win) == "Parameters: Beta's set"
+    assert _boxes(win) == (BETA_OFFSET, BETA_WINDOW)
+
+
 # ── a catalog error while the dashboard drives the window ────────────────────
 # The dashboard calls the window's apply_scope and opens the window from its own
 # slots.  A catalog error there must reach the dashboard's own report (the scope
