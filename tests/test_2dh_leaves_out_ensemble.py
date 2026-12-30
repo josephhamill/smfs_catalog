@@ -21,7 +21,11 @@ What these tests rely on:
   * the drop goes through the window's drop ledger under the reason
     "invols_ensemble" (ledger.DROP_REASONS), so Ledger.by_reason() counts it;
   * the window's stats line says "<n> left out: ensemble InvOLS" and its
-    tooltip carries the ledger report, "<n> x <reason text>".
+    tooltip carries the ledger report, "<n> x <reason text>";
+  * a trace with no ensemble in force whose current event map was still made
+    under one (reverted, not re-analysed since) is left out under its own
+    reason, "invols_reverted", and the stats line says
+    "<n> left out until re-analysed: ensemble InvOLS since reverted".
 
 The stored event maps carry no fit, so each window's fit test is lifted and
 each grid comes from patched leaves, _full_xF and _build_histogram (a distinct matrix per
@@ -52,6 +56,7 @@ from smfs_catalog.physical_2dh_window import Physical2DHWindow      # noqa: E402
 INSTRUMENT = 199.14
 GROUP_T = 210.0
 REASON = "invols_ensemble"
+REVERTED = "invols_reverted"
 WINDOWS = [Physical2DHWindow, Normalized2DHWindow]
 
 # Files 1 and 3 keep their own fit; 2, 4 and 5 are assigned to a group.
@@ -303,10 +308,31 @@ def test_an_event_map_made_under_an_ensemble_leaves_the_trace_out_after_a_revert
     _event_map_under_ensemble(db_path, ids[1])               # file 2
     win = _window(cls, db_path, paths)
     assert _numbers(win) == [1, 3, 4, 5]
-    drops = [d for d in win._ledger.drops() if d.reason == REASON]
+    drops = [d for d in win._ledger.drops() if d.reason == REVERTED]
     assert [d.path for d in drops] == [synth.path_of(2)]
-    assert win._ledger.by_reason() == {REASON: 1}
+    assert win._ledger.by_reason() == {REVERTED: 1}
     assert ids[1] not in _stored_histogram_ids(db_path)
+    line = win._stats_label.text()
+    assert "1 left out until re-analysed: ensemble InvOLS since reverted" in line
+    assert "left out: ensemble InvOLS" not in line
+    assert "1 × " + ledger.DROP_REASONS[REVERTED] in win._stats_label.toolTip()
+    win.close()
+
+
+def test_the_reverted_reason_text_says_what_brings_the_trace_back():
+    assert ledger.DROP_REASONS[REVERTED] == (
+        "was analysed under an ensemble InvOLS that has since been reverted to "
+        "its own fit; re-analyse it in the queue to include it")
+
+
+@pytest.mark.parametrize("cls", WINDOWS)
+def test_an_ensemble_in_force_and_an_ensemble_event_map_count_as_in_force(
+        tmp_path, cls):
+    db_path, ids, paths = _catalog(tmp_path, assigned=(2,))
+    _event_map_under_ensemble(db_path, ids[1])
+    win = _window(cls, db_path, paths)
+    assert _numbers(win) == [1, 3, 4, 5]
+    assert win._ledger.by_reason() == {REASON: 1}
     win.close()
 
 

@@ -289,9 +289,9 @@ def test_only_the_stale_traces_inside_the_box_span_are_counted(make, cat):
     _stale(cat, 2)                    # file 3, 12:00: outside
     win = _box_window(make, cat, BOX_FILES_1_2)
     assert win.readout().n == 1
-    assert ("1 trace has an own fit made under earlier fit settings "
-            "(drawn hollow); it is left out until the queue visits it"
-            ) in g.screen(win)
+    assert ("1 trace has an own fit made under earlier fit settings or by "
+            "an earlier version of the app (drawn hollow); it is left out "
+            "until the queue fits it again") in g.screen(win)
 
 
 def test_under_all_every_stale_trace_is_counted(make, cat):
@@ -318,8 +318,9 @@ def test_an_empty_box_over_stale_traces_blames_the_fit_settings(make, cat):
     win = _box_window(make, cat, (g.hour(11) - 60, g.hour(11) + 60, 150.0, 250.0))
     assert win.readout().n == 0
     assert not g.apply_button(win).isEnabled()
-    assert ("No trace has an own fit made under the fit settings in force now"
-            in g.apply_button(win).toolTip())
+    assert ("No trace has an own fit made under the fit settings in force "
+            "now by this version of the app; they are left out until the queue "
+            "fits them again" in g.apply_button(win).toolTip())
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -571,11 +572,51 @@ def test_a_catalog_error_in_refresh_params_is_reported(make, cat, monkeypatch, l
     _assert_reported(win, logged)
 
 
-def test_a_catalog_error_in_apply_scope_is_reported(make, cat, monkeypatch, logged):
+def test_a_catalog_error_in_apply_scope_goes_to_the_dashboard(
+        make, cat, monkeypatch, logged):
+    # apply_scope is called by the dashboard, not by Qt: like every child
+    # window's, its error goes to the dashboard, which shows and logs it.  The
+    # window says what failed and turns Apply off: its traces are the old scope's.
     win = make(cat)
+    win.set_method("all")
+    g.pump()
+    assert g.apply_button(win).isEnabled()
     monkeypatch.setattr(_iw().store, "trace_rows", _locked)
-    win.apply_scope(new_scope())              # must not raise
+    with pytest.raises(sqlite3.OperationalError):
+        win.apply_scope(new_scope())
+    assert "failed" in win._status_label.text()
+    assert logged == []                       # the dashboard logs it, once
+    assert not g.apply_button(win).isEnabled()
+
+
+def test_after_a_failed_reload_apply_stays_off_until_a_reload_succeeds(
+        make, cat, monkeypatch, logged):
+    win = make(cat)
+    win.set_method("all")
+    g.pump()
+    real = _iw().store.trace_rows
+    monkeypatch.setattr(_iw().store, "trace_rows", _locked)
+    win.refresh_params()
     _assert_reported(win, logged)
+    assert not g.apply_button(win).isEnabled()
+    assert "could not be read" in g.apply_button(win).toolTip()
+    win._on_choice("all", True)               # a later redraw keeps it off
+    assert not g.apply_button(win).isEnabled()
+    monkeypatch.setattr(_iw().store, "trace_rows", real)
+    win.refresh_params()
+    assert g.apply_button(win).isEnabled()
+
+
+def test_a_reload_failing_after_a_written_apply_cannot_write_twice(
+        make, cat, monkeypatch, logged):
+    win = make(cat)
+    win.set_method("all")
+    g.pump()
+    monkeypatch.setattr(_iw().store, "trace_rows", _locked)
+    win._on_apply()                           # the write succeeds, the reload fails
+    _assert_reported(win, logged)
+    assert len(_groups(cat)) == 1
+    assert not g.apply_button(win).isEnabled()
 
 
 def test_a_catalog_error_in_set_average_is_reported(make, cat, monkeypatch, logged):
@@ -583,6 +624,18 @@ def test_a_catalog_error_in_set_average_is_reported(make, cat, monkeypatch, logg
     monkeypatch.setattr(_iw().store, "set_average", _locked)
     win.set_average("harmonic")               # must not raise
     _assert_reported(win, logged)
+
+
+def test_a_failed_change_of_average_puts_the_box_back(make, cat, monkeypatch, logged):
+    win = make(cat)
+    before = win.average()
+    other = next(a for a in invols_stats.AVERAGES if a != before)
+    monkeypatch.setattr(_iw().store, "set_average", _locked)
+    box = win._average_box
+    box.setCurrentIndex(invols_stats.AVERAGES.index(other))  # the user's pick
+    _assert_reported(win, logged)
+    assert win.average() == before
+    assert box.itemData(box.currentIndex()) == before
 
 
 def test_a_catalog_error_while_applying_is_reported(make, cat, monkeypatch, logged):

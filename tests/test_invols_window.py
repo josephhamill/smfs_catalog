@@ -193,9 +193,9 @@ def test_readout_text_for_an_empty_result_formats_no_missing_number():
 def test_readout_text_for_an_empty_result_still_gives_the_old_settings_line():
     empty = invols_stats.summarise([])
     text = _iw().readout_text(_info(summary=empty, n_old=3))
-    assert ("3 traces have an own fit made under earlier fit settings "
-            "(drawn hollow); they are left out until the queue visits them"
-            ) in text
+    assert ("3 traces have an own fit made under earlier fit settings or by "
+            "an earlier version of the app (drawn hollow); they are left out "
+            "until the queue fits them again") in text
 
 
 def test_readout_text_for_one_trace_shows_sd_and_se_as_no_value():
@@ -230,15 +230,16 @@ def test_readout_text_has_no_cut_line_without_cut_traces_or_for_all():
 
 def test_readout_text_old_settings_line_for_several_traces_is_verbatim():
     text = _iw().readout_text(_info(n_old=3))
-    assert ("3 traces have an own fit made under earlier fit settings "
-            "(drawn hollow); they are left out until the queue visits them"
-            ) in text
+    assert ("3 traces have an own fit made under earlier fit settings or by "
+            "an earlier version of the app (drawn hollow); they are left out "
+            "until the queue fits them again") in text
 
 
 def test_readout_text_old_settings_line_for_one_trace_keeps_its_meaning():
     text = _iw().readout_text(_info(n_old=1))
     for needle in ("1 trace", "earlier fit settings", "drawn hollow",
-                   "left out until the queue visits"):
+                   "earlier version of the app",
+                   "left out until the queue fits it again"):
         assert needle in text
 
 

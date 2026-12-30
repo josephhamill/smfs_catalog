@@ -628,3 +628,59 @@ def test_the_window_follows_the_owner_back_when_the_queue_is_emptied(env, monkey
 
     assert _owner_text(win) == f"Parameters: {db.DEFAULT_EXPERIMENTALIST}'s set"
     assert _boxes(win) == default_boxes
+
+
+# ── a catalog error while the dashboard drives the window ────────────────────
+# The dashboard calls the window's apply_scope and opens the window from its own
+# slots.  A catalog error there must reach the dashboard's own report (the scope
+# line for a scope edit, a warning box for the button), never escape a slot.
+
+LOCKED = "database is locked"
+
+
+def _locked(*_a, **_k):
+    import sqlite3
+    raise sqlite3.OperationalError(LOCKED)
+
+
+@pytest.fixture
+def logged(monkeypatch):
+    from smfs_catalog import crashlog
+    calls = []
+    monkeypatch.setattr(crashlog, "log_handled",
+                        lambda context, exc: calls.append((context, exc)))
+    return calls
+
+
+def test_a_scope_edit_the_window_cannot_read_is_shown_on_the_scope_line(
+        env, monkeypatch, logged):
+    from smfs_catalog import invols_store
+    win = open_window(env)
+    monkeypatch.setattr(invols_store, "trace_rows", _locked)
+    env.dash._search.setText("Image0001")
+    env.dash._on_scope_edit()
+    g.pump()
+    text = env.dash._scope_count_lbl.text()
+    assert "failed" in text and "OperationalError" in text
+    assert len(logged) == 1
+    assert not g.apply_button(win).isEnabled()
+
+
+def test_the_button_reports_an_error_from_the_open_window(env, monkeypatch, logged):
+    from smfs_catalog import invols_store
+    open_window(env)
+    monkeypatch.setattr(invols_store, "trace_rows", _locked)
+    click_invols_button(env)
+    assert len(env.warnings) == 1
+    assert "OperationalError" in " ".join(map(str, env.warnings[0]))
+    assert len(logged) == 1
+
+
+def test_the_button_reports_an_error_opening_the_window(env, monkeypatch, logged):
+    from smfs_catalog import invols_store
+    monkeypatch.setattr(invols_store, "trace_rows", _locked)
+    click_invols_button(env)
+    assert len(env.warnings) == 1
+    assert "OperationalError" in " ".join(map(str, env.warnings[0]))
+    assert len(logged) == 1
+    assert invols_windows() == []
