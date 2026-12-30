@@ -51,7 +51,7 @@ pressing Apply, changes nothing.
   dragging the pink invOLS band sets them too). A fit also counts as current
   only when the running version of the app made it, so after an app update
   every point is hollow until the queue has re-fitted its trace. Hollow
-  points are left out of the readout and of Apply until the queue visits the
+  points are left out of the readout and of Apply until the queue fits the
   trace again.
 - **Stale-settings warning.** Shown when an earlier apply used fit settings
   that differ from the ones now in force.
@@ -79,9 +79,10 @@ still from the earlier value.
 ## 2D histograms leave these traces out
 
 Both 2D histograms (physical and normalised) leave out every trace that has
-an ensemble InvOLS, and every trace whose stored analysis was made under one,
-until it is re-analysed; they say so in the window: "K left out: ensemble
-InvOLS".
+an ensemble InvOLS, and say so in the window: "K left out: ensemble InvOLS".
+A trace reverted to its own fit stays out until the queue has re-analysed it,
+since its stored analysis was still made under the ensemble; the window counts
+it apart: "K left out until re-analysed: ensemble InvOLS since reverted".
 They still convert each trace with its own InvOLS fit, so including such
 traces would mix two conversions. A later change to share one conversion will
 lift this. The normalised 2D histogram is a work in progress.

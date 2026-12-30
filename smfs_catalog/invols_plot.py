@@ -125,7 +125,8 @@ def _tip(x, y, data) -> str:
     if data["side"]:
         lines.append("Outside the plotted range, shown at its edge")
     if not data["current"]:
-        lines.append("Fit made under earlier fit settings")
+        lines.append("Fit made under earlier fit settings or by an earlier "
+                     "version of the app")
     return "\n".join(lines)
 
 

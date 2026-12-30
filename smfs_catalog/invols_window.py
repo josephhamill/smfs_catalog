@@ -32,7 +32,7 @@ from .invols_stats import (
     in_time_span, is_drawn, pick, plural, points_in_box, summarise,
     usable_instrument,
 )
-from .qt_utils import fit_on_screen, report_handled
+from .qt_utils import fit_on_screen, report_handled, signals_blocked
 from .scope import scope_paths
 from .widgets import keep_minimum_height
 
@@ -115,8 +115,9 @@ def _cut_line(n_cut: int) -> str:
 def _old_settings_line(n_old: int) -> str:
     return (f"{plural(n_old, 'trace', 'traces')} "
             f"{pick(n_old, 'has', 'have')} an own fit made under earlier fit "
-            f"settings (drawn hollow); {pick(n_old, 'it is', 'they are')} "
-            f"left out until the queue visits {pick(n_old, 'it', 'them')}")
+            f"settings or by an earlier version of the app (drawn hollow); "
+            f"{pick(n_old, 'it is', 'they are')} left out until the queue "
+            f"fits {pick(n_old, 'it', 'them')} again")
 
 
 def readout_text(info: ReadoutInput) -> str:
@@ -233,6 +234,7 @@ class InvolsWindow(QMainWindow):
         self._applied = False
         self._selected_id: int | None = None
         self._owner: str | None = None
+        self._unread = False
         self._build()
         self._reload()
         fit_on_screen(self, 980, 820)
@@ -379,7 +381,16 @@ class InvolsWindow(QMainWindow):
         report_handled(self._status_label.setText, action, exc)
         self._status_label.setStyleSheet(style.qss_emphasis())
 
+    def _mark_unread(self) -> None:
+        """A reload failed, so the traces shown may not be the catalog's: Apply
+        stays off until a reload succeeds."""
+        self._unread = True
+        self._update_apply(self._current_selection())
+
     def apply_scope(self, scope: dict) -> None:
+        """Show the files of `scope`.  A catalog error goes to the caller, the
+        dashboard, which shows and logs it, as for its other windows; this
+        window says what failed and turns Apply off."""
         try:
             paths = scope_paths(scope, self._db)
             if paths != self._paths:
@@ -387,15 +398,18 @@ class InvolsWindow(QMainWindow):
             self._paths = paths
             self._reload()
         except sqlite3.Error as exc:
-            self._report("Change of scope", exc)
+            self._show_status(f"Change of scope failed: {type(exc).__name__}: "
+                              f"{str(exc)[:120]}", emphasis=True)
+            self._mark_unread()
+            raise
 
     def refresh_params(self) -> None:
         try:
             self.fit_controls.refresh_from_db()
             self._reload()
-            self._owner = _db.active_param_owner(self._db)
         except sqlite3.Error as exc:
             self._report("Refresh of the fit settings", exc)
+            self._mark_unread()
 
     def refresh_if_owner_changed(self) -> None:
         """Refresh the fit settings when the analysis queue now belongs to
@@ -428,6 +442,9 @@ class InvolsWindow(QMainWindow):
             self._average_box.blockSignals(False)
             self._refresh_view()
         except sqlite3.Error as exc:
+            # The box shows the average in use, not the one that failed to save.
+            with signals_blocked(self._average_box):
+                self._average_box.setCurrentIndex(AVERAGES.index(self._average))
             self._report("Change of average", exc)
 
     def readout(self) -> Summary | None:
@@ -452,6 +469,7 @@ class InvolsWindow(QMainWindow):
         self._owner_label.setText(f"Parameters: {self._owner}'s set")
         self._stale_label.setText(_stale_group_text(
             store.stale_setting_groups(self._paths, self._db)))
+        self._unread = False
         self._refresh_view(summary)
 
     def _targets(self) -> list[store.TraceRow]:
@@ -502,6 +520,10 @@ class InvolsWindow(QMainWindow):
     # -- Apply -----------------------------------------------------------
 
     def _block_reason(self, selection: _Selection | None) -> str | None:
+        if self._unread:
+            return ("The catalog could not be read, so the traces shown may not "
+                    "be the catalog's. Apply is off until it is read again: "
+                    "change the scope, or close and reopen the window.")
         if not self._targets():
             return ("No trace in the window has an instrument InvOLS, so no "
                     "value can be applied.")
@@ -518,7 +540,8 @@ class InvolsWindow(QMainWindow):
             return None
         if selection.n_old:
             return ("No trace has an own fit made under the fit settings in "
-                    "force now; they are left out until the queue visits them.")
+                    "force now by this version of the app; they are left out "
+                    "until the queue fits them again.")
         return "No trace has an own fit to take a mean of."
 
     def _update_apply(self, selection: _Selection | None) -> None:
@@ -538,6 +561,7 @@ class InvolsWindow(QMainWindow):
                 self._reload()
             except sqlite3.Error as reload_exc:
                 self._report(action, reload_exc)
+                self._mark_unread()
                 return
             self._show_status(str(exc), emphasis=True)
             return
@@ -548,6 +572,7 @@ class InvolsWindow(QMainWindow):
             self._reload(summary)
         except sqlite3.Error as exc:
             self._report(action, exc)
+            self._mark_unread()
         else:
             self._show_status(message)
         self.applied.emit(written)

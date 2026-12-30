@@ -605,18 +605,26 @@ class _TwoDHWindowBase(QMainWindow):
 
     # ── Incremental update (one new event) ──────────────────────────────────────
 
-    def _ensemble_paths(self, file_ids: dict, conn=None) -> set:
-        """Paths among `file_ids` ({path: file_id}) with an ensemble InvOLS in force
-        or whose stored event map was made under one.
+    def _invols_leave_outs(self, file_ids: dict, conn=None) -> dict[str, str]:
+        """{path: drop reason} for the paths among `file_ids` ({path: file_id})
+        left out for their InvOLS: "invols_ensemble" while an ensemble is in
+        force, "invols_reverted" while the stored event map was still made under
+        one that has since been reverted.
 
         The 2DH converts x and F from each trace's own slope but takes the chain
-        fit from an event map made under the ensemble divisor, so such a trace
-        would mix two conversions; it is left out until it is re-analysed.
+        fit from the stored event map, so a trace whose event map was made under
+        an ensemble divisor would mix two conversions.
         """
         ids = list(file_ids.values())
-        out = set(_db.ensemble_divisors(ids, self._db_path, conn=conn))
-        out |= _db.event_map_files_made_under_ensemble(ids, self._db_path, conn=conn)
-        return {p for p, fid in file_ids.items() if fid in out}
+        in_force = set(_db.ensemble_divisors(ids, self._db_path, conn=conn))
+        made_under = _db.event_map_files_made_under_ensemble(ids, self._db_path, conn=conn)
+        out = {}
+        for p, fid in file_ids.items():
+            if fid in in_force:
+                out[p] = "invols_ensemble"
+            elif fid in made_under:
+                out[p] = "invols_reverted"
+        return out
 
     def add_event(self, path: str) -> None:
         """Add one event's histogram to the plot, if it has a usable stored segment fit; otherwise do nothing."""
@@ -691,11 +699,11 @@ class _TwoDHWindowBase(QMainWindow):
                 ["snapoff_piezo_nm", "offset_retr", "invols_slope"], self._db_path)
 
             needs_fit = self._requires_fit()
-            ensemble = self._ensemble_paths(file_ids, conn=conn)
+            left_out = self._invols_leave_outs(file_ids, conn=conn)
             for i, path in enumerate(valid_paths):
                 key = _db.normalize_path(path)
-                if path in ensemble:
-                    led.drop(path, "invols_ensemble")
+                if path in left_out:
+                    led.drop(path, left_out[path])
                     continue
                 stored = fits.get(path)
                 if stored is None:
@@ -755,7 +763,7 @@ class _TwoDHWindowBase(QMainWindow):
 
     def _load_or_compute(self, file_path: str) -> sparse.csr_array | None:
         file_id = _db.get_file_id(file_path, self._db_path)
-        if file_id is None or self._ensemble_paths({file_path: file_id}):
+        if file_id is None or self._invols_leave_outs({file_path: file_id}):
             return None
         H = _db.get_event_histogram(file_id, self._grid_key, self._db_path)
         if H is not None:
@@ -939,9 +947,14 @@ class _TwoDHWindowBase(QMainWindow):
         # line because it sits directly under the image it describes.
         if self._ledger.n_dropped:
             line = f"{n:,} events   ·   {self._ledger.summary('built')}"
-            n_ensemble = self._ledger.by_reason().get("invols_ensemble", 0)
+            by_reason = self._ledger.by_reason()
+            n_ensemble = by_reason.get("invols_ensemble", 0)
             if n_ensemble:
                 line += f"   ·   {n_ensemble:,} left out: ensemble InvOLS"
+            n_reverted = by_reason.get("invols_reverted", 0)
+            if n_reverted:
+                line += (f"   ·   {n_reverted:,} left out until re-analysed: "
+                         "ensemble InvOLS since reverted")
             self._stats_label.setText(line)
             self._stats_label.setToolTip(self._ledger.report())
         else:

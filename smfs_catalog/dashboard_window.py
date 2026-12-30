@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import os
+import sqlite3
 import time
 from collections import deque
 from typing import Optional
@@ -985,6 +986,16 @@ class DashboardWindow(QMainWindow):
         return None
 
     def _on_invols_for_files(self) -> None:
+        try:
+            self._show_invols_window()
+        except sqlite3.Error as exc:
+            report_handled(
+                lambda text: QMessageBox.warning(self, "InvOLS for these files", text),
+                "InvOLS for these files", exc)
+
+    def _show_invols_window(self) -> None:
+        """Open the InvOLS window on the scope's files, or bring the open one
+        forward on them."""
         paths = self._scope_paths()
         if not paths:
             QMessageBox.information(
