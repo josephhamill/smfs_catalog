@@ -48,7 +48,9 @@ pressing Apply, changes nothing.
   their own fit, and the window says how many. Revert with the first method.
 - **Hollow points.** A point is hollow when its fit was made under earlier fit
   settings (the offset or window set in the window or the curve view, where
-  dragging the pink invOLS band sets them too). Hollow
+  dragging the pink invOLS band sets them too). A fit also counts as current
+  only when the running version of the app made it, so after an app update
+  every point is hollow until the queue has re-fitted its trace. Hollow
   points are left out of the readout and of Apply until the queue visits the
   trace again.
 - **Stale-settings warning.** Shown when an earlier apply used fit settings
@@ -77,7 +79,9 @@ still from the earlier value.
 ## 2D histograms leave these traces out
 
 Both 2D histograms (physical and normalised) leave out every trace that has
-an ensemble InvOLS, and say so in the window: "K left out: ensemble InvOLS".
+an ensemble InvOLS, and every trace whose stored analysis was made under one,
+until it is re-analysed; they say so in the window: "K left out: ensemble
+InvOLS".
 They still convert each trace with its own InvOLS fit, so including such
 traces would mix two conversions. A later change to share one conversion will
 lift this. The normalised 2D histogram is a work in progress.

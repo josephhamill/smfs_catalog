@@ -11,6 +11,7 @@ traces, and Apply.  It reads and writes the catalog only through
 ``invols_store`` and does nothing until the user presses Apply."""
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
@@ -31,7 +32,7 @@ from .invols_stats import (
     in_time_span, is_drawn, pick, plural, points_in_box, summarise,
     usable_instrument,
 )
-from .qt_utils import fit_on_screen
+from .qt_utils import fit_on_screen, report_handled
 from .scope import scope_paths
 from .widgets import keep_minimum_height
 
@@ -231,6 +232,7 @@ class InvolsWindow(QMainWindow):
         self._summary: Summary | None = None
         self._applied = False
         self._selected_id: int | None = None
+        self._owner: str | None = None
         self._build()
         self._reload()
         fit_on_screen(self, 980, 820)
@@ -372,16 +374,39 @@ class InvolsWindow(QMainWindow):
 
     # -- the public contract ---------------------------------------------
 
+    def _report(self, action: str, exc: sqlite3.Error) -> None:
+        """Log a catalog error and show it on the status line."""
+        report_handled(self._status_label.setText, action, exc)
+        self._status_label.setStyleSheet(style.qss_emphasis())
+
     def apply_scope(self, scope: dict) -> None:
-        paths = scope_paths(scope, self._db)
-        if paths != self._paths:
-            self._plot.clear_box()
-        self._paths = paths
-        self._reload()
+        try:
+            paths = scope_paths(scope, self._db)
+            if paths != self._paths:
+                self._plot.clear_box()
+            self._paths = paths
+            self._reload()
+        except sqlite3.Error as exc:
+            self._report("Change of scope", exc)
 
     def refresh_params(self) -> None:
-        self.fit_controls.refresh_from_db()
-        self._reload()
+        try:
+            self.fit_controls.refresh_from_db()
+            self._reload()
+            self._owner = _db.active_param_owner(self._db)
+        except sqlite3.Error as exc:
+            self._report("Refresh of the fit settings", exc)
+
+    def refresh_if_owner_changed(self) -> None:
+        """Refresh the fit settings when the analysis queue now belongs to
+        another person's parameter set than the one shown."""
+        try:
+            changed = _db.active_param_owner(self._db) != self._owner
+        except sqlite3.Error as exc:
+            self._report("Check of the parameter set", exc)
+            return
+        if changed:
+            self.refresh_params()
 
     def method(self) -> str:
         return self._method
@@ -395,12 +420,15 @@ class InvolsWindow(QMainWindow):
         return self._average
 
     def set_average(self, average: str) -> None:
-        store.set_average(average, self._db)
-        self._average = average
-        self._average_box.blockSignals(True)
-        self._average_box.setCurrentIndex(AVERAGES.index(average))
-        self._average_box.blockSignals(False)
-        self._refresh_view()
+        try:
+            store.set_average(average, self._db)
+            self._average = average
+            self._average_box.blockSignals(True)
+            self._average_box.setCurrentIndex(AVERAGES.index(average))
+            self._average_box.blockSignals(False)
+            self._refresh_view()
+        except sqlite3.Error as exc:
+            self._report("Change of average", exc)
 
     def readout(self) -> Summary | None:
         return self._summary
@@ -410,15 +438,18 @@ class InvolsWindow(QMainWindow):
     def _on_choice(self, method: str, checked: bool) -> None:
         if checked:
             self._method = method
-            self._refresh_view()
+            try:
+                self._refresh_view()
+            except sqlite3.Error as exc:
+                self._report("Change of method", exc)
 
     def _reload(self, summary: Summary | None = None) -> None:
         self._rows = store.trace_rows(self._paths, self._db)
         self._plot.set_traces(self._rows)
         self.setWindowTitle(
             f"InvOLS — {plural(len(self._rows), 'trace', 'traces')}")
-        self._owner_label.setText(
-            f"Parameters: {_db.active_param_owner(self._db)}'s set")
+        self._owner = _db.active_param_owner(self._db)
+        self._owner_label.setText(f"Parameters: {self._owner}'s set")
         self._stale_label.setText(_stale_group_text(
             store.stale_setting_groups(self._paths, self._db)))
         self._refresh_view(summary)
@@ -499,14 +530,26 @@ class InvolsWindow(QMainWindow):
             reason or f"Stores the value for all {count} in the window.")
 
     def _on_apply(self) -> None:
+        action = "Revert to own fits" if self._method == "own" else "Apply"
         try:
             summary, message, written = self._write()
         except store.InvolsApplyError as exc:
-            self._reload()
+            try:
+                self._reload()
+            except sqlite3.Error as reload_exc:
+                self._report(action, reload_exc)
+                return
             self._show_status(str(exc), emphasis=True)
             return
-        self._reload(summary)
-        self._show_status(message)
+        except sqlite3.Error as exc:
+            self._report(action, exc)
+            return
+        try:
+            self._reload(summary)
+        except sqlite3.Error as exc:
+            self._report(action, exc)
+        else:
+            self._show_status(message)
         self.applied.emit(written)
 
     def _write(self) -> tuple[Summary | None, str, int]:
@@ -528,7 +571,10 @@ class InvolsWindow(QMainWindow):
     def _on_point_selected(self, index: int) -> None:
         if 0 <= index < len(self._rows):
             self._selected_id = self._rows[index].file_id
-            self._update_selection()
+            try:
+                self._update_selection()
+            except sqlite3.Error as exc:
+                self._report("Selection of a trace", exc)
 
     def _on_point_opened(self, index: int) -> None:
         self._on_point_selected(index)

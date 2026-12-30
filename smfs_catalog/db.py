@@ -2408,6 +2408,24 @@ def get_latest_event_map_params(
     return row["params_json"] if row is not None else None
 
 
+def event_map_files_made_under_ensemble(
+    file_ids: Sequence[int],
+    db_path: str = DEFAULT_DB_PATH,
+    conn:    Optional[sqlite3.Connection] = None,
+) -> set[int]:
+    """The given file ids whose current event_map row was made under an ensemble InvOLS, that is, whose params_json carries an invols_divisor."""
+    found: set[int] = set()
+    with _borrowed(conn, db_path) as c:
+        for chunk in _sql_chunks(list(file_ids)):
+            ph = ",".join("?" * len(chunk))
+            found.update(r["file_id"] for r in c.execute(
+                f"SELECT file_id FROM event_map WHERE file_id IN ({ph}) "
+                "AND CASE WHEN json_valid(params_json) "
+                "THEN json_extract(params_json, '$.invols_divisor') END IS NOT NULL",
+                chunk))
+    return found
+
+
 def get_event_map_provenance_bulk(
     paths: list[str], db_path: str = DEFAULT_DB_PATH,
 ) -> dict[str, dict[str, Optional[str]]]:

@@ -606,14 +606,17 @@ class _TwoDHWindowBase(QMainWindow):
     # ── Incremental update (one new event) ──────────────────────────────────────
 
     def _ensemble_paths(self, file_ids: dict, conn=None) -> set:
-        """Paths among `file_ids` ({path: file_id}) with an ensemble InvOLS in force.
+        """Paths among `file_ids` ({path: file_id}) with an ensemble InvOLS in force
+        or whose stored event map was made under one.
 
         The 2DH converts x and F from each trace's own slope but takes the chain
         fit from an event map made under the ensemble divisor, so such a trace
-        would mix two conversions; it is left out until the conversion is shared.
+        would mix two conversions; it is left out until it is re-analysed.
         """
-        divisors = _db.ensemble_divisors(list(file_ids.values()), self._db_path, conn=conn)
-        return {p for p, fid in file_ids.items() if fid in divisors}
+        ids = list(file_ids.values())
+        out = set(_db.ensemble_divisors(ids, self._db_path, conn=conn))
+        out |= _db.event_map_files_made_under_ensemble(ids, self._db_path, conn=conn)
+        return {p for p, fid in file_ids.items() if fid in out}
 
     def add_event(self, path: str) -> None:
         """Add one event's histogram to the plot, if it has a usable stored segment fit; otherwise do nothing."""

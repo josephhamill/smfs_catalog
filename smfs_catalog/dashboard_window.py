@@ -1004,6 +1004,13 @@ class DashboardWindow(QMainWindow):
         self._spawn(win)
         self._link_invols_curve_view()
 
+    def _follow_queue_owner(self) -> None:
+        """Tell an open InvOLS window the queue changed, so it shows the
+        parameter set of the file now heading the queue."""
+        win = self._open_invols_window()
+        if win is not None:
+            win.refresh_if_owner_changed()
+
     def _on_invols_applied(self, _n_written: int) -> None:
         self._refresh_queue_table()
 
@@ -1503,6 +1510,7 @@ class DashboardWindow(QMainWindow):
         self._update_gate_label()
 
         self._refresh_population_children()
+        self._follow_queue_owner()
 
     def _selected_ids(self, table: QTableWidget) -> list[int]:
         ids = []

@@ -81,14 +81,15 @@ def _fetch_in(conn: sqlite3.Connection, sql: str, ids: Sequence[int]) -> list:
 
 
 def _results(conn: sqlite3.Connection, ids: Sequence[int]) -> dict[int, dict[str, tuple]]:
-    """{file_id: {'invols_slope'|'invols_rms'|TRANSFORM_KEY: (value, params_json)}}."""
+    """{file_id: {'invols_slope'|'invols_rms'|TRANSFORM_KEY: (value, params_json, code_version)}}."""
     rows = _fetch_in(conn, """
-        SELECT file_id, analysis_type, value, params_json FROM analysis_results
+        SELECT file_id, analysis_type, value, params_json, code_version FROM analysis_results
         WHERE analysis_type IN ('invols_slope', 'invols_rms', 'transform_invols_nm_v')
           AND file_id IN ({ph})""", ids)
     out: dict[int, dict[str, tuple]] = {}
     for r in rows:
-        out.setdefault(r["file_id"], {})[r["analysis_type"]] = (r["value"], r["params_json"])
+        out.setdefault(r["file_id"], {})[r["analysis_type"]] = (
+            r["value"], r["params_json"], r["code_version"])
     return out
 
 
@@ -113,6 +114,15 @@ def _own_fit(instrument: float | None, found: dict[str, tuple]) -> tuple:
     return own_transform_nm_v(instrument, slope_row[0]), slope_row[1]
 
 
+def _is_current(found: dict[str, tuple], key: str) -> bool:
+    """Whether the slope row was fitted with the fit settings `key` by the running
+    code version: the rule by which an analysis result is up to date."""
+    slope_row = found.get("invols_slope")
+    version = cache_version()
+    return (slope_row is not None and slope_row[1] == key
+            and version is not None and slope_row[2] == version)
+
+
 def _key_of(params) -> str:
     return pipeline_params_from(params).params_invols
 
@@ -128,7 +138,7 @@ def _trace_row(f: sqlite3.Row, found: dict[str, tuple], group: _Group | None,
     in_use = found.get(TRANSFORM_KEY, (None,))[0]
     return TraceRow(
         f["id"], f["path"], time_s, f["inv_ols_nm_v"], own,
-        own is not None and stored_key == key, rms,
+        own is not None and _is_current(found, key), rms,
         "own" if group is None else "ensemble",
         None if group is None else group.group_id,
         in_use if usable_instrument(f["inv_ols_nm_v"]) else None)
@@ -294,10 +304,10 @@ def _eligible_members(conn: sqlite3.Connection, member_ids: Sequence[int],
     used: list[tuple[int, float]] = []
     left_out: list[int] = []
     for fid in member_ids:
-        own, stored_key = _own_fit(instruments.get(fid), found.get(fid, {}))
+        own, _stored_key = _own_fit(instruments.get(fid), found.get(fid, {}))
         if own is None:
             continue
-        if stored_key == key:
+        if _is_current(found.get(fid, {}), key):
             used.append((fid, own))
         else:
             left_out.append(fid)
