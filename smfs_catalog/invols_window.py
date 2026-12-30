@@ -465,7 +465,11 @@ class InvolsWindow(QMainWindow):
         self._plot.set_traces(self._rows)
         self.setWindowTitle(
             f"InvOLS — {plural(len(self._rows), 'trace', 'traces')}")
-        self._owner = _db.active_param_owner(self._db)
+        owner = _db.active_param_owner(self._db)
+        if owner != self._owner:
+            # Another person's set is in force: its offset and window too.
+            self.fit_controls.refresh_from_db()
+        self._owner = owner
         self._owner_label.setText(f"Parameters: {self._owner}'s set")
         self._stale_label.setText(_stale_group_text(
             store.stale_setting_groups(self._paths, self._db)))
