@@ -347,7 +347,9 @@ def pinned_code(monkeypatch):
     """The code identity is pinned, as the invOLS store tests do, so applying
     an ensemble works without a git checkout."""
     monkeypatch.setattr(provenance, "cache_version", lambda: "test-build")
-    monkeypatch.setattr(store, "cache_version", lambda: "test-build",
+    # the store judges an own fit current only under the running code version,
+    # and invols_synth writes its slope rows under synth.CODE
+    monkeypatch.setattr(store, "cache_version", lambda: synth.CODE,
                         raising=False)
 
 

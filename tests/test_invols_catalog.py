@@ -286,7 +286,9 @@ def _applied_catalog(tmp_path, monkeypatch):
     and 2 (members 1-3), file 3 on its own fit. Returns (db_path, ids)."""
     from smfs_catalog import provenance
     monkeypatch.setattr(provenance, "cache_version", lambda: "test-build")
-    monkeypatch.setattr(store, "cache_version", lambda: "test-build",
+    # the store judges an own fit current only under the running code version,
+    # and invols_synth writes its slope rows under synth.CODE
+    monkeypatch.setattr(store, "cache_version", lambda: synth.CODE,
                         raising=False)
     db_path, ids = synth.make_catalog(
         tmp_path, [{"instrument": INSTRUMENT, "slope": s}
